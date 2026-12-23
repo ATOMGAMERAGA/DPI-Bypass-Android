@@ -29,6 +29,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.flow.drop
 import net.atom.dpibypass.ui.theme.Motion
 
 // ---------------------------------------------------------------------------
@@ -85,6 +88,18 @@ class ChromeState {
     /** Aktif ekranın dikey kaydırma miktarı (px). */
     var scrollPx by mutableFloatStateOf(0f)
 
+    /** Her kaydırma adımında değişen iz ([scrollPx] listelerde bir yerden sonra sabit kalır). */
+    var scrollMark by mutableLongStateOf(0L)
+        internal set
+
+    /** Artınca açık ekran en üste yumuşakça kayar (seçili sekmeye yeniden dokunuldu). */
+    internal var topRequests by mutableIntStateOf(0)
+        private set
+
+    fun scrollToTop() {
+        topRequests++
+    }
+
     fun collapse(distancePx: Float): Float =
         if (distancePx <= 0f) 0f else (scrollPx / distancePx).coerceIn(0f, 1f)
 }
@@ -107,7 +122,13 @@ fun PublishScroll(scroll: ScrollState) {
     LaunchedEffect(scroll, chrome) {
         chrome.scrollPx = 0f
         scroll.scrollTo(0)
-        snapshotFlow { scroll.value }.collect { chrome.scrollPx = it.toFloat() }
+        snapshotFlow { scroll.value }.collect {
+            chrome.scrollPx = it.toFloat()
+            chrome.scrollMark = it.toLong()
+        }
+    }
+    LaunchedEffect(scroll, chrome) {
+        snapshotFlow { chrome.topRequests }.drop(1).collect { scroll.animateScrollTo(0) }
     }
 }
 
@@ -123,7 +144,11 @@ fun PublishScroll(state: LazyListState, headerHeight: Dp = 220.dp) {
                 // İlk öğeden sonrası için kesin px bilinemez; başlık zaten tamamen
                 // daralmıştır, sabit bir "tavan" değeri yeterlidir.
                 chrome.scrollPx = if (index > 0) fallbackPx else offset.toFloat()
+                chrome.scrollMark = (index.toLong() shl 32) + offset
             }
+    }
+    LaunchedEffect(state, chrome) {
+        snapshotFlow { chrome.topRequests }.drop(1).collect { state.animateScrollToItem(0) }
     }
 }
 

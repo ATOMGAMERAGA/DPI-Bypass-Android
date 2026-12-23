@@ -545,18 +545,29 @@ private data class Quad(val title: String, val body: String, val tint: Color, va
 @Composable
 private fun RouteDiagram(countryCode: String?) {
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        RouteNode(Icons.Rounded.PhoneAndroid, "Telefonun", "Türkiye")
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        RouteNode(Icons.Rounded.Dns, "Sunucu", countryCode?.let { "${Countries.flag(it)} ${Countries.name(it)}" } ?: "Yurt dışı")
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        RouteNode(Icons.Rounded.Public, "Platform", "Kimlik sormaz")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        RouteNode(Icons.Rounded.PhoneAndroid, "Telefonun", "Türkiye", Modifier.weight(1f))
+        RouteArrow()
+        RouteNode(Icons.Rounded.Dns, "Sunucu", countryCode?.let { "${Countries.flag(it)} ${Countries.name(it)}" } ?: "Yurt dışı", Modifier.weight(1f))
+        RouteArrow()
+        RouteNode(Icons.Rounded.Public, "Platform", "Kimlik sormaz", Modifier.weight(1f))
     }
 }
 
+/** İki ikonun arasında, ikonların dikey ortasında durur. */
 @Composable
-private fun RouteNode(icon: ImageVector, title: String, caption: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(92.dp)) {
+private fun RouteArrow() {
+    Icon(
+        Icons.AutoMirrored.Rounded.ArrowForward,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 11.dp).size(18.dp),
+    )
+}
+
+@Composable
+private fun RouteNode(icon: ImageVector, title: String, caption: String, modifier: Modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         IconBubble(icon, size = 40.dp)
         Spacer(Modifier.size(4.dp))
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)

@@ -4,6 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -307,7 +310,7 @@ fun HomeScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             StatTile(
                                 label = "Sağlayıcı",
                                 // Bağlıyken tünelin kullandığı sağlayıcı; değilken
@@ -315,29 +318,29 @@ fun HomeScreen(
                                 value = profile?.ispName
                                     ?: network.label(settings.selectedIsp.displayName),
                                 icon = Icons.Rounded.Router,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             StatTile(
                                 label = "Strateji",
                                 value = profile?.strategyId ?: if (auto) "Oto" else settings.selectedStrategyId,
                                 icon = Icons.Rounded.Tune,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             StatTile(
                                 // En yavaş hedefin TLS el sıkışması; uygulamanın ping'i değildir.
                                 label = "TLS el sıkışma",
                                 value = profile?.latencyMs?.let { "$it ms" } ?: "—",
                                 icon = Icons.Rounded.Speed,
                                 valueColor = if (profile?.latencyMs != null) accent else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             StatTile(
                                 label = "Süre",
                                 value = uptime ?: "—",
                                 icon = Icons.Rounded.Timer,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
                     }

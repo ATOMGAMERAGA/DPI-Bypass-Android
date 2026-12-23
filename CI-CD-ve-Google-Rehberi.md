@@ -65,10 +65,10 @@ base64 -i dpibypass-release.jks -o keystore.b64
 `keystore.b64` içeriğini `KEYSTORE_BASE64` secret'ine yapıştır. **`release.jks` dosyasını repoya EKLEME** (`.gitignore`'a al). Kaybedersen aynı imzayla güncelleme yayınlayamazsın; yedekle.
 
 ### 1.3. Akış özeti
-- **CI (`ci.yml`)**: her push/commit + PR → submodülleri çeker, JDK17 + NDK + CMake kurar, `testDebugUnitTest` + `lintDebug` + `assembleDebug` çalıştırır, debug APK'yı artifact yapar. **Release yok.**
+- **CI (`ci.yml`)**: her push/commit + PR → submodülleri çeker, JDK17 + NDK + Rust + Go kurar, motor testleri + `testDebugUnitTest` + `lintDebug` + `assembleDebug` çalıştırır, debug APK'yı artifact yapar. **Release yok.**
 - **Release (`release.yml`)**: Actions sekmesinden sürüm girerek manuel çalıştırılabilir. Ayrıca `gradle.properties` sürümünü güncelleyip ana dala gönderdikten sonra aynı commit'e `v1.2.0` gibi bir etiket gönderirsen otomatik başlar. Her iki yolda SemVer doğrulanır, testler çalışır, imzalı APK derlenir ve GitHub Release yayımlanır. Manuel yol sürüm bump commit'i ile etiketi kendi oluşturur; etiket yolu mevcut etiketi kullanır.
 
-> Not: `release.yml` submodülleri de çektiği için native (ByeDPI/hev-socks5-tunnel) derlenir. İlk çalıştırmadan önce keystore secret'lerini eklediğinden emin ol, yoksa iş "KEYSTORE_BASE64 tanımlı değil" ile durur.
+> Not: `release.yml` submodülleri de çektiği için native hev-socks5-tunnel de derlenir. İlk çalıştırmadan önce keystore secret'lerini eklediğinden emin ol, yoksa iş "KEYSTORE_BASE64 tanımlı değil" ile durur.
 
 ---
 

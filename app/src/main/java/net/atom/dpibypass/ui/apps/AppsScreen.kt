@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -163,7 +164,9 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
                                 text = if (vpnApps.isNotEmpty()) "VPN Tüneli: ${vpnApps.size} uygulama VPN'den gidiyor"
                                 else "Windscribe / Proton VPN ile birlikte kullan",
                                 style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = if (vpnApps.isNotEmpty()) "\"VPN\" etiketli uygulamalar buradaki seçimden bağımsız olarak VPN'den çıkar. " +
                                     "Bu liste DPI motorunun kapsamıdır; kapsam dışındakiler doğrudan gider. Dokun: VPN uygulamalarını düzenle."

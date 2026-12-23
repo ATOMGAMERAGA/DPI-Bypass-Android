@@ -1,0 +1,7 @@
+# Kurulumda önceden derlenen (AOT) sınıflar. Bunlar olmadan arayüz ilk açılışta
+# yorumlanarak çalışır; ilk kaydırma ve ilk sekme geçişi bu yüzden takılırdı.
+# Compose kendi profilini zaten getirir; burada yalnızca uygulamanın kodu var.
+HSPLnet/atom/dpibypass/ui/**->**(**)**
+HSPLnet/atom/dpibypass/data/**->**(**)**
+Lnet/atom/dpibypass/ui/**;
+Lnet/atom/dpibypass/data/**;

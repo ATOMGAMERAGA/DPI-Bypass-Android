@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +31,7 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import net.atom.dpibypass.ui.design.GlassLevel
 import net.atom.dpibypass.ui.design.GlassSurface
+import net.atom.dpibypass.ui.design.LocalChrome
 import net.atom.dpibypass.ui.design.LocalShellBackdrop
 import net.atom.dpibypass.ui.design.rememberHaptics
 
@@ -40,6 +42,7 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
     val current = tabRouteFor(backStack?.destination?.route)
     val haptics = rememberHaptics()
     val shell = LocalShellBackdrop.current
+    val chrome = LocalChrome.current
 
     GlassSurface(
         modifier = modifier.width(88.dp).fillMaxHeight(),
@@ -49,7 +52,7 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
     ) {
         Column(
             modifier = Modifier
-                .fillMaxHeight()
+                .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState()),
@@ -68,14 +71,8 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
                             else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                         )
                         .clickable {
-                            if (isSelected) haptics.tick() else {
-                                haptics.select()
-                                navController.navigate(dest.route) {
-                                    popUpTo(Dest.Home.route) { saveState = false }
-                                    launchSingleTop = true
-                                    restoreState = false
-                                }
-                            }
+                            if (isSelected) haptics.tick() else haptics.select()
+                            navController.selectTab(dest, chrome)
                         }
                         .clearAndSetSemantics {
                             contentDescription = dest.label

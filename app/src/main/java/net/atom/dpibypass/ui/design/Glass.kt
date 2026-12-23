@@ -10,8 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -78,7 +82,7 @@ import kotlin.math.ceil
 // ---------------------------------------------------------------------------
 
 /**
- * Bir arka plan kayıt noktası. [layer] her karede yeniden kaydedilir; [origin]
+ * Bir arka plan kayıt noktası. [layer] kaynağı her çizildiğinde yeniden kaydedilir; [origin]
  * kaydın pencere içindeki sol-üst köşesidir (cam yüzeyler kendi konumlarını buna
  * göre öteler).
  *
@@ -126,22 +130,35 @@ val LocalAmbientBackdrop = staticCompositionLocalOf<BackdropState?> { null }
 val LocalShellBackdrop = staticCompositionLocalOf<BackdropState?> { null }
 
 /**
- * Kare sayacı. Cam yüzeyler çizim sırasında bunu okur; böylece arkalarındaki
- * içerik değiştiğinde (kaydırma, animasyon) yeniden çizilirler. Compose'da bir
- * çizim düğümü, başka bir düğümün içeriği değişti diye kendiliğinden geçersiz
- * olmaz — bağ bu sayaçla kurulur.
+ * Camların yenilenme sayacı. Compose'da bir çizim düğümü, başka bir düğümün
+ * içeriği değişti diye kendiliğinden geçersiz olmaz; bağ bu sayaçla kurulur.
+ *
+ * Sayaç yalnızca gerçekten yeni bir görüntü varken artar: zeminin her adımında
+ * (saniyede ~15) ve ekran geçişi sürerken her karede. Eskiden her vsync'te
+ * artıyordu; boşta duran ekran bile saniyede 60-120 kez yeniden çiziliyor,
+ * telefon ısınıyor ve gerçek animasyonlara kare bütçesi kalmıyordu. Kaydırma
+ * için sayaca gerek yok: cam kendi konumu değişince (bkz. [PositionHolder]),
+ * kabuk camları da [ChromeState.scrollMark] ile yenilenir.
  */
 val LocalFrameTick = staticCompositionLocalOf<State<Long>> { mutableStateOf(0L) }
 
+/** Bir ekran geçişinin (giriş + kademeli içerik) en uzun süresi. */
+private const val TRANSITION_NANOS = 900_000_000L
+
+/** [transitionKey] değişince geçiş bitene dek her karede artan sayaç. */
 @Composable
-internal fun rememberFrameTick(): State<Long> {
-    val tick = remember { mutableStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { tick.value = it }
-        }
+internal fun rememberFrameTick(step: () -> Int, transitionKey: Any?): State<Long> {
+    val frames = remember { mutableStateOf(0L) }
+    LaunchedEffect(transitionKey) {
+        val start = withFrameNanos { it }
+        do {
+            val now = withFrameNanos { it }
+            frames.value++
+        } while (now - start < TRANSITION_NANOS)
     }
-    return tick
+    val currentStep by rememberUpdatedState(step)
+    // Kare sayısı yalnız artar, adım 16 bite sığar: her değişim farklı bir değerdir.
+    return remember { derivedStateOf { (frames.value shl 16) + currentStep() } }
 }
 
 /** Bu alt ağacın çizimini [state] katmanına kaydeder (ve ekrana da çizer). */
@@ -275,6 +292,9 @@ fun Modifier.glass(
     val dark = LocalIsDarkTheme.current
     val density = LocalDensity.current
     val tick = LocalFrameTick.current
+    val chrome = LocalChrome.current
+    // Yalnız zemini örnekleyen camların arkasındaki görüntü kaydırmayla değişmez.
+    val tracksScroll = backdrop?.selfContained == false || overlayBackdrop?.selfContained == false
     val blurLayer = rememberGraphicsLayer()
 
     val radiusPx = with(density) { level.blurRadius().toPx() }
@@ -328,6 +348,7 @@ fun Modifier.glass(
             onDrawBehind {
                 // Kare bağımlılığı: arkadaki içerik değiştiğinde bu çizim de yenilensin.
                 tick.value
+                if (tracksScroll) chrome.scrollMark
 
                 val a = alpha().coerceIn(0f, 1f)
                 if (a <= 0.004f) return@onDrawBehind
@@ -427,9 +448,12 @@ private fun visibleSlice(
     return slice.takeIf { it.width > 0f && it.height > 0f }
 }
 
-/** Çizim sırasında okunan konum — `State` değil, çünkü kompozisyonu tetiklememeli. */
+/**
+ * Yüzeyin penceredeki konumu. YALNIZCA çizim sırasında okunur: konum değişince
+ * (kaydırma, giriş animasyonu) kompozisyon değil, yalnızca o yüzeyin çizimi yenilenir.
+ */
 internal class PositionHolder {
-    var value: Offset = Offset.Zero
+    var value: Offset by mutableStateOf(Offset.Zero)
 }
 
 /**
