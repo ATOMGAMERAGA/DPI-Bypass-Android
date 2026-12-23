@@ -647,7 +647,7 @@ impl Engine {
         let room = self.params.bfsize.saturating_sub(have);
         if room == 0 {
             // Tampon doldu: yanıt denetimi artık yapılamaz, düz tünele geçilir.
-            return self.to_tunnel(client);
+            return self.enter_tunnel(client);
         }
         let n = match sys::recv(self.fd(client), &mut self.buf[..room]) {
             Ok(0) => return Err(Close),
@@ -762,7 +762,7 @@ impl Engine {
                 self.learn(addr, group);
             }
         }
-        self.to_tunnel(client)?;
+        self.enter_tunnel(client)?;
         self.forward(server, client, n).map(drop)
     }
 
@@ -831,7 +831,7 @@ impl Engine {
 
     // ---- Tünel ----
 
-    fn to_tunnel(&mut self, client: usize) -> Flow {
+    fn enter_tunnel(&mut self, client: usize) -> Flow {
         let server = self.pair(client)?;
         let c = self.conn_mut(client);
         c.buf = Vec::new();

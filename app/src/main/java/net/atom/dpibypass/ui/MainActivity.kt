@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -45,7 +47,7 @@ import net.atom.dpibypass.ui.design.connectionColor
 import net.atom.dpibypass.ui.theme.Motion
 import net.atom.dpibypass.ui.home.HomeScreen
 import net.atom.dpibypass.ui.mode.ModeScreen
-import net.atom.dpibypass.ui.nav.BottomDock
+import net.atom.dpibypass.ui.nav.LiquidDock
 import net.atom.dpibypass.ui.nav.TabletRail
 import net.atom.dpibypass.ui.nav.Dest
 import net.atom.dpibypass.ui.nav.SocialAdvancedRoute
@@ -202,10 +204,14 @@ private fun AppRoot(
         CompositionLocalProvider(
             LocalChrome provides chrome,
             LocalTabletLayout provides tablet,
+            // Rengi açıkça verilmeyen her yazı temaya uyar; varsayılanı siyahtır ve
+            // koyu temada okunmaz.
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
         ) {
         AmbientBackground(
             accent = connectionColor(connectionState),
             modifier = Modifier.fillMaxSize(),
+            transitionKey = backStack?.destination?.route,
             overlay = {
                 // Dock ve sihirbaz, arka plan KAYDININ DIŞINDA durur: kendini
                 // içeren bir katmanı bulanıklaştıran cam olamaz (bkz. Glass.kt).
@@ -215,7 +221,7 @@ private fun AppRoot(
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
                 } else if (showsDock(backStack?.destination?.route)) {
-                    BottomDock(
+                    LiquidDock(
                         navController = navController,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

@@ -188,7 +188,7 @@ dependencies {
     // Rehber sayfalarının gerçek Compose arayüz testleri (Robolectric, JVM).
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
@@ -441,24 +441,27 @@ tasks.preBuild {
 }
 
 // ---------------------------------------------------------------------------
-// Robolectric'in Android jar'ı (SDK 34) test SIRASINDA indirilmez: Robolectric'in
+// Robolectric'in Android jar'ı (SDK 34, 35) test SIRASINDA indirilmez: Robolectric'in
 // kendi indiricisi yeniden denemez ve önbelleğe alınmaz; Maven Central CI'da
 // istek sınırına (429) takılınca arayüz testleri koddan bağımsız olarak
 // düşüyordu. Jar Gradle ile çözülür (önbellekli, yeniden denemeli) ve
 // Robolectric çevrimdışı kipte bu klasörden okur. Testlerde yeni bir SDK
 // kullanılırsa sürümü buraya eklenmeli.
 // ---------------------------------------------------------------------------
-val robolectricRuntime: Configuration by configurations.creating
-dependencies {
-    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i6")
+// Her sürüm ayrı bir yapılandırmadadır: aynı modülün iki sürümü tek yapılandırmada
+// çakışır ve Gradle yalnızca yenisini bırakır.
+val robolectricRuntimes = listOf("14-robolectric-10818077-i7", "15-robolectric-13954326-i7").map { version ->
+    configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version"))
 }
 val robolectricDeps = layout.buildDirectory.dir("robolectric-deps")
 val prepareRobolectricDeps = tasks.register<Copy>("prepareRobolectricDeps") {
-    from(robolectricRuntime)
+    from(robolectricRuntimes)
     into(robolectricDeps)
 }
 tasks.withType<Test>().configureEach {
     dependsOn(prepareRobolectricDeps)
+    // Test sınıfları birbirinden bağımsızdır; ikisi aynı anda koşar.
+    maxParallelForks = 2
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDeps.get().asFile.absolutePath)
 }

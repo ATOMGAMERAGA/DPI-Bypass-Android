@@ -2,7 +2,7 @@
 name = "dpicore"
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.82"
 license = "GPL-3.0-or-later"
 description = "DPI Bypass motoru: SOCKS5 proxy + DPI desync (ByeDPI v13'ün Rust karşılığı)"
 

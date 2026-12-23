@@ -2,19 +2,15 @@ package net.atom.dpibypass.ui.design
 
 import android.provider.Settings as AndroidSettings
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -35,9 +31,9 @@ import net.atom.dpibypass.ui.theme.BrandBlue
 import net.atom.dpibypass.ui.theme.BrandCyan
 import net.atom.dpibypass.ui.theme.LocalIsDarkTheme
 import net.atom.dpibypass.ui.theme.Motion
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -68,8 +64,9 @@ internal data class AuroraBlob(
 
 private const val TWO_PI = (2.0 * PI).toFloat()
 
-/** Aurora döngüsündeki çizim adımı sayısı (~15 adım/sn). */
-private const val AURORA_STEPS = Motion.AURORA_CYCLE_MS / 66f
+/** Zeminin iki çizim adımı arasındaki süre (~15 adım/sn). */
+private const val AURORA_STEP_MS = 66
+private const val AURORA_STEPS = Motion.AURORA_CYCLE_MS / AURORA_STEP_MS
 
 private fun DrawScope.paintAurora(
     blobs: List<AuroraBlob>,
@@ -165,6 +162,8 @@ fun rememberAnimationsEnabled(): Boolean {
  * yeşile, hata durumunda kırmızıya doğru YUMUŞAKÇA kayar. Kullanıcı ekranın
  * herhangi bir yerine baksa bile durumu çevresel görüşüyle fark eder.
  *
+ * [transitionKey] açık ekrandır: değiştiğinde geçiş bitene dek camlar her karede yenilenir.
+ *
  * [content] kabuk katmanına KAYDEDİLİR (dock/başlık onun arkasını bulanıklaştırır),
  * [overlay] ise kaydın dışında kalır — kendi kendini örnekleyen bir cam olamaz.
  */
@@ -172,12 +171,12 @@ fun rememberAnimationsEnabled(): Boolean {
 fun AmbientBackground(
     accent: Color,
     modifier: Modifier = Modifier,
+    transitionKey: Any? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = LocalIsDarkTheme.current
     val animated = rememberAnimationsEnabled()
-    val tick = rememberFrameTick()
     // Aurora katmanını ekrandaki HER kart, kutucuk ve metin alanı örnekler; bu
     // yüzden dokuya alınır. Kabuk katmanını yalnızca dock ve sihirbaz örnekler,
     // ona ayrıca tam ekran tampon ayırmaya değmez.
@@ -185,20 +184,18 @@ fun AmbientBackground(
     val ambient = rememberBackdrop(offscreen = true, selfContained = true)
     val shell = rememberBackdrop()
 
-    val transition = rememberInfiniteTransition(label = "ambient")
-    val progressState: State<Float> = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (animated) 1f else 0f,
-        animationSpec = infiniteRepeatable(tween(Motion.AURORA_CYCLE_MS, easing = LinearEasing)),
-        label = "ambientProgress",
-    )
     // Aurora 26 saniyelik bir döngüde piksel altı hızla akar; her karede (60-120
     // Hz) yeniden çizmek gözle ayırt edilemez ama ekrandaki her cam yüzeyin
     // bulanıklığını da her karede yeniden hesaplatır. Saniyede ~15 adım aynı
-    // görüntüyü verir; aradaki karelerde zemin ve camlar yeniden çizilmez.
-    val steppedProgress = remember(progressState) {
-        derivedStateOf { floor(progressState.value * AURORA_STEPS) / AURORA_STEPS }
+    // görüntüyü verir; adımlar arasında saat UYUR, hiç kare istenmez.
+    val step = remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            step.intValue = withInfiniteAnimationFrameMillis { (it % Motion.AURORA_CYCLE_MS).toInt() / AURORA_STEP_MS }
+            delay(AURORA_STEP_MS - 16L)
+        }
     }
+    val tick = rememberFrameTick({ step.intValue }, transitionKey)
     // Durum rengi geçişi: renk animasyonu ASLA taşımaz (effects yayı).
     val accentState = animateColorAsState(
         targetValue = accent,
@@ -232,7 +229,7 @@ fun AmbientBackground(
                                 baseTop = baseTop,
                                 baseBottom = baseBottom,
                                 dark = dark,
-                                progress = steppedProgress.value,
+                                progress = if (animated) step.intValue.toFloat() / AURORA_STEPS else 0f,
                                 accent = accentState.value,
                             )
                         },

@@ -122,7 +122,7 @@ fun ModeScreen(viewModel: AppViewModel) {
             AppCard(tone = CardTone.Accent, modifier = Modifier.fillMaxWidth()) {
                 ListRow(
                     title = "Otomatik seçim açık",
-                    subtitle = "Bu ağda en son kazanan strateji hatırlanır: bağlanırken önce O denenir, " +
+                    subtitle = "Bu ağda en son kazanan strateji hatırlanır: bağlanırken önce o denenir, " +
                         "çalışıyorsa bağlantı saniyesinde kurulur. Çalışmıyorsa (ya da profil eskiyse) " +
                         "havuzun tamamı ölçülür ve çalışanlar arasından EN DÜŞÜK gecikmeli olan seçilir.",
                     icon = Icons.Rounded.AutoAwesome,
@@ -292,8 +292,6 @@ private fun PresetCard(
                     text = note,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(10.dp))

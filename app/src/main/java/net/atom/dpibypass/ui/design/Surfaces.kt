@@ -203,7 +203,6 @@ fun ListRow(
     icon: ImageVector? = null,
     iconTint: Color = MaterialTheme.colorScheme.primary,
     onClick: (() -> Unit)? = null,
-    maxSubtitleLines: Int = 4,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -247,8 +246,6 @@ fun ListRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = maxSubtitleLines,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -369,7 +366,7 @@ fun StatTile(
                     text = current,
                     style = NumericMedium,
                     color = tileColor,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -378,7 +375,7 @@ fun StatTile(
                 text = value,
                 style = NumericMedium,
                 color = tileColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
