@@ -116,7 +116,9 @@ impl Job {
             }
         }
         if g.drop_sack {
-            sys::drop_sack(fd)?;
+            // Bazı çekirdekler süzgeci root olmayan uygulamalara yasaklar (EPERM). Süzgeç
+            // yalnızca ek önlemdir; bağlantı onsuz sürer (C sürümü bağlantıyı keserdi).
+            let _ = sys::drop_sack(fd);
         }
         Ok(Job {
             fd,

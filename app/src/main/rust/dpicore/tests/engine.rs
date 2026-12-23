@@ -76,9 +76,11 @@ fn domain(name: &str, port: u16) -> Vec<u8> {
 }
 
 /// Her bağlantıyı sıra numarasıyla ayrı iş parçacığında işleyen sunucu.
+///
+/// IPv6 varsa `::1`'den de ulaşılır: "localhost" makineye göre iki adresten birine çözülür.
 fn serve(f: impl Fn(usize, TcpStream) + Send + Sync + 'static) -> SocketAddr {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = l.local_addr().unwrap();
+    let l = TcpListener::bind("[::]:0").or_else(|_| TcpListener::bind("127.0.0.1:0")).unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], l.local_addr().unwrap().port()));
     let f = Arc::new(f);
     thread::spawn(move || {
         for (i, s) in l.incoming().flatten().enumerate() {
@@ -162,7 +164,9 @@ fn delivers_exact_bytes_however_the_client_chunks_them() {
     thread::scope(|scope| {
         for line in LINES {
             for cuts in [&[][..], &[120], &[300, 517, 567], &[3, 60, 130, 200, 516]] {
-                scope.spawn(move || {
+                // İş parçacığının adı hata iletisinde hangi birleşimin düştüğünü gösterir.
+                let case = thread::Builder::new().name(format!("{line:?} {cuts:?}"));
+                let run = move || {
                     let proxy = Proxy::start(line);
                     let mut s = proxy.connect(server);
                     let sent = [&TLS_DATA[..], &[b'A'; 50], &[b'B'; 50]].concat();
@@ -176,7 +180,8 @@ fn delivers_exact_bytes_however_the_client_chunks_them() {
                     // Bütün ClientHello tek seferde gelmediyse kayıt bölme yapılamayabilir;
                     // her durumda el sıkışma baytları aynı kalmalı.
                     assert!(handshake(&got) == handshake(&sent), "bozuk veri: {line:?} {cuts:?} ({} / {})", got.len(), sent.len());
-                });
+                };
+                case.spawn_scoped(scope, run).unwrap();
             }
         }
     });
