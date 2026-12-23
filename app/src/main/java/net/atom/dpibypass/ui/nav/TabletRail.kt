@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import net.atom.dpibypass.ui.theme.LocalIsDarkTheme
 import net.atom.dpibypass.ui.design.GlassLevel
 import net.atom.dpibypass.ui.design.GlassSurface
 import net.atom.dpibypass.ui.design.LocalChrome
@@ -45,6 +46,8 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
     val chrome = LocalChrome.current
 
     GlassSurface(
+        // Boydan boya uzayan parlama koyu temada gri bir leke gibi duruyordu.
+        sheen = !LocalIsDarkTheme.current,
         modifier = modifier.width(88.dp).fillMaxHeight(),
         shape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
         level = GlassLevel.Shell,

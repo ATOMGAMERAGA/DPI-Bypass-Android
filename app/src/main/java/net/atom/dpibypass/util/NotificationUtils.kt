@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import net.atom.dpibypass.R
 import net.atom.dpibypass.ui.MainActivity
 import net.atom.dpibypass.vpn.DpiVpnService
+import net.atom.dpibypass.vpn.VpnState
 
 /**
  * Bildirimler ve Samsung Now Bar / Android 16 "Live Update" entegrasyonu.
@@ -65,6 +66,8 @@ object NotificationUtils {
     private const val LEGACY_CHANNEL_ID = "dpi_vpn_status"
 
     const val NOTIFICATION_ID = 1
+    private const val UPDATE_CHANNEL = "updates"
+    private const val UPDATE_ID = 2
 
     /** Android 16. compileSdk 35 olduğu için sabit adı yerine sayısı yazılır. */
     private const val SDK_ANDROID_16 = 36
@@ -205,6 +208,19 @@ object NotificationUtils {
             .setOnlyAlertOnce(true)
             .setContentIntent(contentIntent)
             .addAction(0, actionLabel, actionIntent)
+            .apply {
+                if (!connected && VpnState.pausedUntil.value > 0L) {
+                    val stop = Intent(context, DpiVpnService::class.java).setAction(DpiVpnService.ACTION_STOP)
+                    addAction(0, context.getString(R.string.action_stay_off), PendingIntent.getService(context, 3, stop, PendingIntent.FLAG_IMMUTABLE))
+                }
+                if (connected) {
+                    val pause = Intent(context, DpiVpnService::class.java).setAction(DpiVpnService.ACTION_PAUSE)
+                    addAction(
+                        0, context.getString(R.string.action_pause, DpiVpnService.PAUSE_MINUTES),
+                        PendingIntent.getService(context, 2, pause, PendingIntent.FLAG_IMMUTABLE),
+                    )
+                }
+            }
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setColor(ACCENT_COLOR)
@@ -249,6 +265,46 @@ object NotificationUtils {
             .getMethod("hasPromotableCharacteristics")
             .invoke(notification) as? Boolean ?: false
     }.getOrDefault(false)
+
+    /** Yeni sürüm bildirimi; dokununca uygulama güncelleme penceresiyle açılır. */
+    fun notifyUpdate(context: Context, version: String, note: String?) = post(
+        context, UPDATE_ID,
+        context.getString(R.string.update_available_title, version),
+        note ?: context.getString(R.string.update_available_text),
+        Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_UPDATE),
+    )
+
+    /** Uygulama kendini güncelleyince Android onu kapatır; buradan geri açılır. */
+    fun notifyUpdated(context: Context, version: String) = post(
+        context, UPDATE_ID,
+        context.getString(R.string.updated_title, version), context.getString(R.string.updated_text),
+        Intent(context, MainActivity::class.java),
+    )
+
+    fun cancelUpdate(context: Context) = NotificationManagerCompat.from(context).cancel(UPDATE_ID)
+
+    private fun post(context: Context, id: Int, title: String, text: String, open: Intent) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(UPDATE_CHANNEL, context.getString(R.string.update_channel_name), NotificationManager.IMPORTANCE_LOW),
+        )
+        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setColor(ACCENT_COLOR)
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context, id, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+            .build()
+        // İzin verilmediyse sistem bildirimi sessizce atar.
+        runCatching { manager.notify(id, notification) }
+    }
 
     /** Canlı gösterge (Now Bar) için sistemin o anki durumu — ayarlarda gösterilir. */
     enum class LiveUpdateState {

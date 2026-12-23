@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.ui.design.GlassLevel
 import net.atom.dpibypass.ui.design.GlassSurface
@@ -68,9 +70,9 @@ import net.atom.dpibypass.ui.theme.NumericMedium
 //
 // Katmanlar (alttan üste):
 //   1. Nefes alan dış ışıma — durumun rengi, çevresel görüşle bile fark edilir.
-//   2. Bağlanma dalgası — bağlandığı ANDA dışa doğru genişleyen tek bir halka.
+//   2. Bağlanma dalgaları — bağlandığı ANDA dışa doğru yayılan üç halka.
 //   3. Sabit iz halkası — dairenin sınırını her durumda belli eder.
-//   4. Durum halkası — bağlıyken yavaş dönen tam halka, çalışırken hızlı dönen
+//   4. Durum halkası — bağlanınca kendini çizen tam halka, çalışırken hızlı dönen
 //      yay (belirsiz ilerleme), hatada kırmızı tam halka.
 //   5. İç yüzey — buzlu cam; bağlıyken üstüne dolu gradyan AKARAK biner.
 //   6. İçerik — ikon + eylem sözcüğü + canlı süre.
@@ -80,6 +82,10 @@ import net.atom.dpibypass.ui.theme.NumericMedium
 
 private val ORB_SIZE = 264.dp
 private val RING_INSET = 22.dp
+private const val RING_DRAW_MS = 1100
+private const val WAVES_MS = 1700
+private const val WAVES = 3
+private const val WAVE_GAP = 0.35f
 
 @Composable
 fun ConnectOrb(
@@ -143,13 +149,23 @@ fun ConnectOrb(
 
     // Bağlanma dalgası: yalnızca BAĞLANDIĞI anda bir kez dışa açılır. Sürekli
     // tekrarlayan bir "pulse" dikkat çalardı; tek seferlik dalga olayı işaretler.
-    val ripple = remember { Animatable(0f) }
+    // Aynı anda halka tepeden başlayıp kendini çizer. Ekran zaten bağlıyken
+    // açıldıysa olay yoktur; ikisi de bitmiş hâliyle gelir.
+    val ripple = remember { Animatable(1f) }
+    val drawn = remember { Animatable(if (connected) 1f else 0f) }
     LaunchedEffect(connected) {
-        if (connected && animated) {
-            ripple.snapTo(0f)
-            ripple.animateTo(1f, tween(900, easing = Motion.EmphasizedDecelerate))
-        } else {
-            ripple.snapTo(0f)
+        when {
+            !connected -> drawn.snapTo(0f)
+            drawn.value == 1f -> Unit
+            !animated -> drawn.snapTo(1f)
+            else -> {
+                launch {
+                    delay(RING_DRAW_MS / 2L)
+                    ripple.snapTo(0f)
+                    ripple.animateTo(1f, tween(WAVES_MS, easing = LinearEasing))
+                }
+                drawn.animateTo(1f, tween(RING_DRAW_MS, easing = Motion.Emphasized))
+            }
         }
     }
 
@@ -210,14 +226,16 @@ fun ConnectOrb(
             val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
             val arcSize = Size(diameter, diameter)
 
-            // 2) Bağlanma dalgası
-            val r = ripple.value
-            if (r > 0f && r < 1f) {
-                drawCircle(
-                    color = accent.copy(alpha = (1f - r) * 0.45f),
-                    radius = diameter / 2f + r * inset * 2.4f,
+            // 2) Bağlanma dalgaları: peş peşe üç halka ekrana doğru yayılır.
+            if (ripple.value < 1f) repeat(WAVES) { i ->
+                val r = Motion.EmphasizedDecelerate.transform(
+                    ((ripple.value * (1f + (WAVES - 1) * WAVE_GAP)) - i * WAVE_GAP).coerceIn(0f, 1f),
+                )
+                if (r > 0f && r < 1f) drawCircle(
+                    color = accent.copy(alpha = (1f - r) * (0.5f - 0.1f * i)),
+                    radius = diameter / 2f * (1f + 0.75f * r),
                     center = center,
-                    style = Stroke(width = strokePx * (1f - r) * 0.8f),
+                    style = Stroke(width = strokePx * (0.25f + 0.75f * (1f - r))),
                 )
             }
 
@@ -232,10 +250,25 @@ fun ConnectOrb(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
 
-            // 4) Durum halkası — dönen gradyan yay
-            val sweep = ringSweep.value
+            // 4) Durum halkası. Bağlanırken dönen yay; bağlanınca tepeden başlayıp
+            // tamamlanan halka, sonra üstünde yavaşça dolaşan parıltı.
+            val d = drawn.value
+            // Halka kapanırken parıltı yavaşça belirir.
+            val shine = if (connected) ((d - 0.85f) / 0.15f).coerceIn(0f, 1f) else 1f
+            if (connected && d > 0f) {
+                drawArc(
+                    color = accent.copy(alpha = 1f - 0.55f * shine),
+                    startAngle = -90f,
+                    sweepAngle = 360f * d,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
+            val sweep = if (connected) 360f * d * (if (shine > 0f) 1f else 0f) else ringSweep.value
             if (sweep > 0.5f) {
-                rotate(degrees = spin, pivot = center) {
+                rotate(degrees = if (connected && d < 1f) 0f else spin, pivot = center) {
                     drawArc(
                         brush = Brush.sweepGradient(
                             colors = listOf(
@@ -251,6 +284,7 @@ fun ConnectOrb(
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
+                        alpha = shine,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )
                 }

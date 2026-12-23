@@ -18,6 +18,8 @@ use std::time::Duration;
 pub const TICK: Duration = Duration::from_millis(100);
 /// Bu kadar veri taşımayan bağlantı "büyük aktarım" sayılmaz.
 pub const BULK: usize = 256 * 1024;
+/// Android'in libc sandığında tanımlı değil; desteklenen bütün mimarilerde 47'dir.
+const SO_MAX_PACING_RATE: libc::c_int = 47;
 /// Bir turda bundan azı "sessiz" sayılır; bu kadar tur sessiz kalan izlenmez.
 const QUIET_BYTES: usize = 8 * 1024;
 const QUIET_TICKS: u32 = 20;
@@ -130,7 +132,7 @@ impl Track {
 
         if sent >= QUIET_BYTES && info.min_rtt > 0 && self.up.update(info.rtt, info.rtt.saturating_sub(info.min_rtt), sent as f64 / seconds) {
             let rate = if self.up.rate > 0.0 { self.up.rate as u32 } else { u32::MAX };
-            let _ = sys::set_opt(self.fd, libc::SOL_SOCKET, libc::SO_MAX_PACING_RATE, &rate);
+            let _ = sys::set_opt(self.fd, libc::SOL_SOCKET, SO_MAX_PACING_RATE, &rate);
         }
         if received >= QUIET_BYTES && info.rcv_rtt > 0 {
             self.base_down = self.base_down.min(info.rcv_rtt);
@@ -158,7 +160,7 @@ impl Track {
 
     fn release(&mut self) {
         if self.up.rate > 0.0 {
-            let _ = sys::set_opt(self.fd, libc::SOL_SOCKET, libc::SO_MAX_PACING_RATE, &u32::MAX);
+            let _ = sys::set_opt(self.fd, libc::SOL_SOCKET, SO_MAX_PACING_RATE, &u32::MAX);
         }
         if self.down.rate > 0.0 {
             self.down.rate = 0.0;

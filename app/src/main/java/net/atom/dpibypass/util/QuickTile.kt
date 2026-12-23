@@ -40,7 +40,7 @@ object QuickTile {
     private fun showManualHint(context: Context) {
         Toast.makeText(
             context,
-            "${DeviceInfo.quickPanelName()}'i düzenleyip “DPI Bypass” kutucuğunu ekleyin.",
+            "${DeviceInfo.quickPanelName()} düzenleme ekranını açıp “DPI Bypass” kutucuğunu ekleyin.",
             Toast.LENGTH_LONG,
         ).show()
     }

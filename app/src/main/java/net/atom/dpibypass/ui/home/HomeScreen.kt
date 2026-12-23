@@ -22,7 +22,9 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
@@ -53,7 +55,9 @@ import net.atom.dpibypass.data.AppFilterMode
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.data.OperationMode
 import net.atom.dpibypass.ui.AppViewModel
+import net.atom.dpibypass.ui.design.AppButton
 import net.atom.dpibypass.ui.design.AppCard
+import net.atom.dpibypass.ui.design.ButtonTone
 import net.atom.dpibypass.ui.design.AppScaffold
 import net.atom.dpibypass.ui.design.CardTone
 import net.atom.dpibypass.ui.design.ContentMaxWidth
@@ -82,6 +86,9 @@ import net.atom.dpibypass.ui.design.upperTr
 import net.atom.dpibypass.ui.design.rememberEntrance
 import net.atom.dpibypass.ui.design.rememberHaptics
 import net.atom.dpibypass.ui.nav.Dest
+import net.atom.dpibypass.ui.nav.HelpRoute
+import net.atom.dpibypass.ui.update.UpdateBanner
+import net.atom.dpibypass.vpn.DpiVpnService
 
 // ---------------------------------------------------------------------------
 // Ana ekran.
@@ -106,12 +113,15 @@ fun HomeScreen(
     onDisconnect: () -> Unit,
     onNavigate: (String) -> Unit,
     onRequestTile: () -> Unit,
+    onPause: () -> Unit = {},
 ) {
     val state by viewModel.connectionState.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val connectedSince by viewModel.connectedSince.collectAsStateWithLifecycle()
     val network by viewModel.network.collectAsStateWithLifecycle()
+    val update by viewModel.update.collectAsStateWithLifecycle()
+    val pausedUntil by viewModel.pausedUntil.collectAsStateWithLifecycle()
     val failure by viewModel.connectionFailure.collectAsStateWithLifecycle()
 
     // Bağlantı durumu her değiştiğinde ağ yeniden çözülür: Wi-Fi'dan mobile
@@ -129,8 +139,8 @@ fun HomeScreen(
 
     // Canlı süre sayacı: yalnızca bağlıyken çalışır, saniyede bir tik atar.
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state, connectedSince) {
-        while (state == ConnectionState.Connected && connectedSince > 0L) {
+    LaunchedEffect(state, connectedSince, pausedUntil) {
+        while ((state == ConnectionState.Connected && connectedSince > 0L) || pausedUntil > 0L) {
             nowMs = System.currentTimeMillis()
             delay(1000)
         }
@@ -141,6 +151,7 @@ fun HomeScreen(
         null
     }
 
+    val paused = pausedUntil > 0L && state == ConnectionState.Disconnected
     val auto = settings.operationMode == OperationMode.Auto
     val discordOnly = settings.appFilterMode == AppFilterMode.Include &&
         settings.selectedApps == setOf(AppViewModel.DISCORD_PACKAGE)
@@ -193,6 +204,11 @@ fun HomeScreen(
                     }
                 }
 
+                if (update.release != null) {
+                    VSpace(16.dp)
+                    UpdateBanner(update, viewModel::showUpdate, Modifier.entrance(entrance, 0))
+                }
+
                 VSpace(20.dp)
 
                 // 1 — Bağlam rozetleri
@@ -243,14 +259,18 @@ fun HomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = connectionHeadline(state),
+                        text = if (paused) "Koruma duraklatıldı" else connectionHeadline(state),
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center,
                     )
                     VSpace(6.dp)
                     Text(
-                        text = connectionSupport(state),
+                        text = if (paused) {
+                            "${formatUptime(pausedUntil - nowMs)} sonra kendisi bağlanır. Şimdi bağlanmak için düğmeye dokun."
+                        } else {
+                            connectionSupport(state)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -265,6 +285,17 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.error,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                    if (state == ConnectionState.Connected || paused) {
+                        VSpace(12.dp)
+                        // VPN açıkken çalışmayan uygulamalar (bankalar gibi) için.
+                        AppButton(
+                            text = if (paused) "Duraklatmayı bitir, kapalı kalsın" else "${DpiVpnService.PAUSE_MINUTES} dakika duraklat",
+                            onClick = if (paused) onDisconnect else onPause,
+                            tone = ButtonTone.Ghost,
+                            icon = if (paused) null else Icons.Rounded.Pause,
+                            modifier = Modifier.testTag("home-pause"),
                         )
                     }
                     // Sosyal Erişim planı motorun tabanını değiştirdiyse ve kapsamı göster.
@@ -421,6 +452,15 @@ fun HomeScreen(
                             onClick = onRequestTile,
                         )
                     }
+                }
+
+                VSpace(10.dp)
+                AppCard(modifier = Modifier.fillMaxWidth().entrance(entrance, 4), onClick = { onNavigate(HelpRoute) }) {
+                    ListRow(
+                        title = "Bir sorun mu var?",
+                        subtitle = "Site açılmıyorsa, yavaşsa ya da kopuyorsa",
+                        icon = Icons.Rounded.HealthAndSafety,
+                    )
                 }
 
                 // 7 — Şeffaflık kartı

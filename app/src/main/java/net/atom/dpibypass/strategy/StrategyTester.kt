@@ -52,6 +52,36 @@ object StrategyScore {
         return (candidate.latencyMs ?: Long.MAX_VALUE) < (current.latencyMs ?: Long.MAX_VALUE)
     }
 
+    /**
+     * Final turu: en iyi görünen birkaç aday yeniden ölçülür. Tek ölçüm yanıltıcıdır;
+     * üç denemede bir çalışan yöntem ilk turda şans eseri en hızlı çıkabiliyordu.
+     * Adayın kapsaması turlarının EN KÖTÜSÜ, gecikmesi ORTANCASI sayılır.
+     */
+    suspend fun confirm(
+        first: List<StrategyTestResult>,
+        rounds: Int = FINAL_ROUNDS,
+        timeLeft: () -> Boolean = { true },
+        measure: suspend (Strategy) -> StrategyTestResult,
+    ): List<StrategyTestResult> {
+        val top = first.maxOfOrNull { it.successCount } ?: return emptyList()
+        val finalists = first.filter { top > 0 && it.successCount == top }
+            .sortedBy { it.latencyMs ?: Long.MAX_VALUE }.take(FINALISTS)
+        if (finalists.size < 2) return finalists
+        val seen = finalists.associateWith { mutableListOf(it) }
+        for (round in 1..rounds) {
+            if (!timeLeft()) break
+            // Tur yarıda kesilmez: adaylar hep eşit sayıda ölçülür.
+            for ((finalist, list) in seen) list += measure(finalist.strategy)
+        }
+        return seen.map { (finalist, list) ->
+            val times = list.mapNotNull { it.latencyMs }.sorted()
+            finalist.copy(successCount = list.minOf { it.successCount }, latencyMs = times.getOrNull((times.size - 1) / 2))
+        }
+    }
+
+    const val FINALISTS = 3
+    const val FINAL_ROUNDS = 2
+
     /** "x/y hedef" — y zorunlu hedeflerin tamamı; çözülemeyenler paydadan düşmez. */
     fun coverageLabel(r: StrategyTestResult): String = buildString {
         append("${r.successCount}/${r.totalTargets} hedef")
@@ -149,6 +179,28 @@ class StrategyTester(
                 break
             }
         }
+
+        // Final: ilk turun en iyileri birkaç kez daha ölçülür.
+        val measured = _results.value.filter { it.successCount > 0 }
+        val finals = StrategyScore.confirm(
+            measured,
+            timeLeft = { isActive && (budgetMs <= 0L || System.currentTimeMillis() - startedAt < budgetMs) },
+        ) { strategy ->
+            val index = strategies.indexOf(strategy)
+            updateResult(index) { it.copy(state = StrategyTestResult.State.Testing) }
+            testOne(strategy, resolved, timeoutMs).also {
+                updateResult(index) { r -> r.copy(state = StrategyTestResult.State.Success) }
+            }
+        }
+        for (f in finals) {
+            updateResult(strategies.indexOf(f.strategy)) {
+                f.copy(state = if (f.successCount > 0) StrategyTestResult.State.Success else StrategyTestResult.State.Failed)
+            }
+        }
+        // Finalde hepsi düştüyse ilk turun en iyisi hâlâ eldeki tek bilgidir.
+        _results.value.filter { it.successCount > 0 }
+            .fold(null as StrategyTestResult?) { b, r -> if (StrategyScore.isBetter(r, b)) r else b }
+            ?.let { best = it }
 
         lastBest = best
         best?.let { it.strategy to it.latencyMs }

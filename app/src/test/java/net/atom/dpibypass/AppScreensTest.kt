@@ -6,23 +6,33 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.data.SettingsRepository
 import net.atom.dpibypass.data.ThemePref
 import net.atom.dpibypass.ui.MainActivity
+import net.atom.dpibypass.update.Release
+import net.atom.dpibypass.update.UpdateCenter
+import net.atom.dpibypass.update.Version
+import net.atom.dpibypass.vpn.VpnState
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /**
@@ -35,6 +45,7 @@ import java.io.File
 class AppScreensTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    private val repo get() = SettingsRepository(ApplicationProvider.getApplicationContext<Application>())
     private val out = File("build/outputs/app-screenshots").apply { mkdirs() }
 
     private fun app(name: String, theme: ThemePref, fontScale: Float = 1f, use: (shot: (String) -> Unit) -> Unit) {
@@ -52,6 +63,16 @@ class AppScreensTest {
                 }
             }
         }
+    }
+
+    /** `waitUntil` Robolectric'te ana iş parçacığını çalıştırmaz; DataStore'un yanıtı hiç işlenmezdi. */
+    private fun await(condition: () -> Boolean) {
+        repeat(200) {
+            compose.waitForIdle()
+            if (condition()) return
+            Thread.sleep(25)
+        }
+        throw AssertionError("Beklenen durum oluşmadı")
     }
 
     private fun tab(label: String) = compose.onNode(hasContentDescriptionExactly(label))
@@ -95,6 +116,67 @@ class AppScreensTest {
         compose.onNodeWithTag("dock").performTouchInput { up() }
         compose.waitForIdle()
         tab("Uygulamalar").assertIsSelected()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun updateIsOfferedAndStaysReachable() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val release = Release(
+            Version(99, 0, 0), listOf("Uygulama içi güncelleme", "Halka bağlanınca kendini çiziyor", "Düşük ping ayarı"),
+            "https://github.com/x.apk", 24_396_277,
+        )
+        context.getSharedPreferences("update", 0).edit().clear().putString("release", release.toJson()).commit()
+        // ViewModel fabrikası ilk testin Application'ını saklar; merkez bu testinkiyle kurulur.
+        UpdateCenter.replaceForTest(UpdateCenter(context))
+        app("guncelleme", ThemePref.Dark) { shot ->
+            await { compose.onAllNodesWithTag("update-dialog").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Düşük ping ayarı").assertExists()
+            renderHardware(ShadowDialog.getLatestDialog().window!!.decorView).let { b ->
+                File(out, "guncelleme-pencere.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            compose.onNodeWithTag("update-later").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("update-dialog").assertDoesNotExist()
+            compose.onNodeWithTag("update-banner").assertExists()
+            shot("dugme")
+            compose.onNodeWithTag("update-banner").performClick()
+            compose.onNodeWithTag("update-install").assertExists()
+        }
+        context.getSharedPreferences("update", 0).edit().clear().commit()
+        UpdateCenter.replaceForTest(null)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun helpPageAndReducedMotion() {
+        runBlocking { repo.setReduceMotion(true) }
+        app("yardim", ThemePref.Light) { shot ->
+            tab("Ayarlar").performClick()
+            compose.onNodeWithText("Bir sorun mu var?").performClick()
+            compose.onNodeWithTag("health-run").assertExists()
+            shot("sayfa")
+            // Alttaki düğmeye kaydırılır ki satır dock'un altında kalmasın.
+            compose.onNodeWithTag("speed-run").performScrollTo()
+            compose.onNodeWithTag("low-latency").performClick()
+            await { runBlocking { repo.settings.first().lowLatency } }
+            shot("hiz")
+            compose.onNodeWithTag("help-back").performClick()
+            tab("Ayarlar").assertIsSelected()
+        }
+        runBlocking { repo.run { setReduceMotion(false); setLowLatency(false) } }
+    }
+
+    /** Bağlanma anı: halka tepeden çizilir, dalgalar yayılır. */
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun connectingDrawsTheRing() = app("halka", ThemePref.Dark) { shot ->
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        VpnState.update(ConnectionState.Connected, null)
+        for (i in 1..6) {
+            compose.mainClock.advanceTimeBy(260)
+            shot("$i")
+        }
+        VpnState.update(ConnectionState.Disconnected, null)
+        compose.mainClock.autoAdvance = true
     }
 
     private fun scrollPage() {

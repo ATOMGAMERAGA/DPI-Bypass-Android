@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,15 +24,24 @@ import net.atom.dpibypass.data.OperationMode
 import net.atom.dpibypass.data.Settings
 import net.atom.dpibypass.data.SettingsRepository
 import net.atom.dpibypass.data.ThemePref
+import net.atom.dpibypass.diagnostics.HealthCheck
+import net.atom.dpibypass.diagnostics.HealthItem
+import net.atom.dpibypass.diagnostics.SpeedResult
+import net.atom.dpibypass.diagnostics.SpeedTest
 import net.atom.dpibypass.dns.DohProvider
 import net.atom.dpibypass.dns.DohResolver
 import net.atom.dpibypass.engine.EngineOwnership
 import net.atom.dpibypass.isp.Isp
 import net.atom.dpibypass.isp.IspDetector
 import net.atom.dpibypass.isp.Transport
+import net.atom.dpibypass.strategy.Socks5TestClient
 import net.atom.dpibypass.strategy.StrategyPool
 import net.atom.dpibypass.strategy.StrategyTestResult
 import net.atom.dpibypass.strategy.StrategyTester
+import net.atom.dpibypass.update.UpdateCenter
+import net.atom.dpibypass.update.UpdateState
+import net.atom.dpibypass.vpn.DpiVpnService
+import net.atom.dpibypass.vpn.ServiceController
 import net.atom.dpibypass.vpn.VpnState
 
 /** Yüklü uygulama satırı (split tunneling ekranı için). */
@@ -134,6 +144,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     override fun ispFamilyNow() = socialIspFamily()
     override suspend fun saveSocialMode(mode: net.atom.dpibypass.social.TestMode) { repo.setSocialAccessMode(mode) }
 
+    // ---- uygulama içi güncelleme ----
+    private val updates = UpdateCenter.get(app)
+    val update: StateFlow<UpdateState> = updates.state
+    fun checkUpdate() = updates.checkNow()
+    fun showUpdate() = updates.show()
+    fun updateLater() = updates.later()
+    fun installUpdate() = updates.downloadAndInstall()
+    fun cancelUpdate() = updates.cancelDownload()
+
+    /** Ekran öne geldi: izin verildiyse kurulum sürer, zamanı geldiyse yeni sürüm sorulur. */
+    fun onResume() {
+        updates.onResume()
+        viewModelScope.launch {
+            val s = repo.settings.first()
+            if (s.updateCheck && s.onboardingDone) updates.checkQuietly()
+        }
+    }
+
+    // ---- sorun giderme ----
+    val pausedUntil: StateFlow<Long> = VpnState.pausedUntil
+
+    private val _health = MutableStateFlow<List<HealthItem>?>(null)
+    /** Son denetimin satırları; hiç yapılmadıysa null. */
+    val health: StateFlow<List<HealthItem>?> = _health.asStateFlow()
+    private val _healthRunning = MutableStateFlow(false)
+    val healthRunning: StateFlow<Boolean> = _healthRunning.asStateFlow()
+
+    fun runHealthCheck() {
+        if (_healthRunning.value) return
+        _healthRunning.value = true
+        viewModelScope.launch {
+            try {
+                val s = settings.value
+                val doh = DohResolver(s.effectiveDohUrl())
+                val connected = connectionState.value == ConnectionState.Connected
+                _health.value = HealthCheck(
+                    transport = IspDetector(getApplication<Application>())::activeTransport,
+                    resolve = doh::resolve,
+                    throughEngine = if (!connected) null else { ip, host -> Socks5TestClient.testTls(DpiVpnService.PROXY_PORT, ip, host) },
+                    hosts = (StrategyTester.DEFAULT_BLOCKED_HOSTS + extraHosts(s)).distinct().take(6),
+                ).run()
+            } finally {
+                _healthRunning.value = false
+            }
+        }
+    }
+
+    /** Hatırlanan yöntemleri unutup baştan tarar; tünel açıksa hemen yeniden bağlanır. */
+    fun rescan() = launch {
+        repo.forgetNetworkProfiles()
+        repo.setAdvancedEnabled(false)
+        repo.setOperationMode(OperationMode.Auto)
+        _health.value = null
+        if (connectionState.value == ConnectionState.Connected) ServiceController.reconnect(getApplication<Application>())
+    }
+
+    private val _speed = MutableStateFlow<SpeedResult?>(null)
+    val speed: StateFlow<SpeedResult?> = _speed.asStateFlow()
+    private var speedJob: Job? = null
+
+    fun runSpeedTest() {
+        if (speedJob?.isActive == true) return
+        speedJob = viewModelScope.launch {
+            val connected = connectionState.value == ConnectionState.Connected
+            SpeedTest(proxyPort = if (connected) DpiVpnService.PROXY_PORT else null).run { _speed.value = it }
+        }
+    }
+
     init {
         net.atom.dpibypass.social.SocialAccessRuntime.initialize(app)
         net.atom.dpibypass.ui.social.SocialGuideHost.attach(this)
@@ -186,6 +264,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     fun setVodafoneUnlimitedMode(v: Boolean) = launch { repo.setVodafoneUnlimitedMode(v) }
     val vodafoneModeActive: StateFlow<Boolean> = VpnState.vodafoneModeActive
     fun setTheme(t: ThemePref) = launch { repo.setTheme(t) }
+    fun setReduceMotion(v: Boolean) = launch { repo.setReduceMotion(v) }
+    fun setLowLatency(v: Boolean) = launch { repo.setLowLatency(v) }
+    fun setUpdateCheck(v: Boolean) = launch { repo.setUpdateCheck(v) }
     fun setHaptics(v: Boolean) = launch { repo.setHaptics(v) }
     fun setDisableQuic(v: Boolean) = launch { repo.setDisableQuic(v) }
     fun setExtraBlockedHosts(v: String) = launch { repo.setExtraBlockedHosts(v) }

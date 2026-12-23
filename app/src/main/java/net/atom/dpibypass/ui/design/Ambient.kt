@@ -12,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -124,9 +125,9 @@ private fun darkBlobs(): List<AuroraBlob> = listOf(
     AuroraBlob(0.90f, 0.14f, 0.55f, BrandBlue.copy(alpha = 0.34f), 0.06f, 0.05f, 1.7f, accentMix = 0.35f),
     AuroraBlob(0.86f, 0.84f, 0.62f, AuroraViolet.copy(alpha = 0.26f), 0.05f, 0.06f, 3.2f),
     AuroraBlob(0.08f, 0.92f, 0.56f, AuroraTeal.copy(alpha = 0.22f), 0.06f, 0.05f, 4.8f),
-    AuroraBlob(0.30f, 0.30f, 0.16f, BrandCyan.copy(alpha = 0.40f), 0.16f, 0.11f, 0.8f, accentMix = 0.6f),
-    AuroraBlob(0.74f, 0.52f, 0.14f, BrandBlue.copy(alpha = 0.38f), 0.13f, 0.15f, 2.5f),
-    AuroraBlob(0.46f, 0.76f, 0.12f, Color.White.copy(alpha = 0.10f), 0.18f, 0.10f, 4.1f),
+    AuroraBlob(0.30f, 0.30f, 0.16f, BrandCyan.copy(alpha = 0.16f), 0.16f, 0.11f, 0.8f, accentMix = 0.6f),
+    AuroraBlob(0.74f, 0.52f, 0.14f, BrandBlue.copy(alpha = 0.16f), 0.13f, 0.15f, 2.5f),
+    AuroraBlob(0.46f, 0.76f, 0.12f, Color.White.copy(alpha = 0.03f), 0.18f, 0.10f, 4.1f),
 )
 
 private fun lightBlobs(): List<AuroraBlob> = listOf(
@@ -139,12 +140,16 @@ private fun lightBlobs(): List<AuroraBlob> = listOf(
     AuroraBlob(0.46f, 0.76f, 0.12f, Color.White.copy(alpha = 0.55f), 0.18f, 0.10f, 4.1f),
 )
 
+/** Ayarlar'daki "Hareketi azalt". */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
 /**
  * Sistemde animasyonlar kapatılmış mı (Geliştirici seçenekleri / erişilebilirlik)?
  * Kapatılmışsa sonsuz döngülü animasyonlar durur — hem erişilebilirlik hem pil için.
  */
 @Composable
 fun rememberAnimationsEnabled(): Boolean {
+    if (LocalReduceMotion.current) return false
     val context = LocalContext.current
     return remember(context) {
         runCatching {
