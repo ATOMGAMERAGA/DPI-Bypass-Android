@@ -115,13 +115,6 @@ android {
         jvmTarget = "17"
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
     testOptions {
         // Rehberin Compose arayüz testleri JVM'de Robolectric ile çalışır (cihaz gerekmez).
         unitTests { isIncludeAndroidResources = true }
@@ -135,7 +128,7 @@ android {
     }
 
     packaging {
-        // hev-socks5-tunnel ndk-build çıktısı ile CMake çıktısını birlikte paketle.
+        // Native kütüphaneler: hev (ndk-build), dpicore (Rust), wgbridge (Go).
         jniLibs {
             useLegacyPackaging = false
         }
@@ -208,8 +201,8 @@ dependencies {
 
 // ---------------------------------------------------------------------------
 // hev-socks5-tunnel native kütüphanesi ndk-build ile derlenir (kendi Android.mk
-// yapısını kullanır). byedpi ise CMake ile (externalNativeBuild). İkisinin
-// çıktısı da jniLibs'e girer.
+// yapısını kullanır); DPI motoru Rust (cargo), WireGuard köprüsü Go iledir.
+// Üçünün çıktısı da jniLibs'e girer.
 // ---------------------------------------------------------------------------
 // Git on Windows may check out upstream symlinks as text files. Build from an
 // owned staging tree and turn header placeholders into relative includes; never
@@ -315,14 +308,71 @@ val wgBridgeSrc = file("src/main/go/wgbridge")
 val wgBridgeOut = layout.buildDirectory.dir("intermediates/wgbridgeLibs")
 android.sourceSets.getByName("main").jniLibs.srcDir(wgBridgeOut)
 
-fun findGo(): String? {
-    val exe = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "go.exe" else "go"
-    val candidates = buildList {
-        System.getenv("GOROOT")?.let { add(File(it, "bin/$exe")) }
-        System.getenv("PATH")?.split(File.pathSeparator)?.forEach { add(File(it, exe)) }
-        add(File("/usr/local/go/bin/$exe"))
+val hostIsWindows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+
+/** Aracı önce verilen klasörlerde, sonra PATH'te arar (Android Studio PATH'i kısaltabilir). */
+fun findTool(name: String, first: List<File>, last: List<File> = emptyList()): String? {
+    val exe = if (hostIsWindows) "$name.exe" else name
+    val path = System.getenv("PATH").orEmpty().split(File.pathSeparator).map(::File)
+    return (first + path + last).map { it.resolve(exe) }.firstOrNull { it.isFile && it.canExecute() }?.absolutePath
+}
+
+fun findGo(): String? =
+    findTool("go", listOfNotNull(System.getenv("GOROOT")?.let { File(it, "bin") }), listOf(File("/usr/local/go/bin")))
+
+/** NDK'nın verilen hedef için clang sürücüsü. */
+fun ndkClang(target: String): File {
+    val osName = System.getProperty("os.name").lowercase()
+    val hostTag = when {
+        osName.startsWith("windows") -> "windows-x86_64"
+        osName.contains("mac") -> "darwin-x86_64"
+        else -> "linux-x86_64"
     }
-    return candidates.firstOrNull { it.isFile && it.canExecute() }?.absolutePath
+    return android.ndkDirectory.resolve("toolchains/llvm/prebuilt/$hostTag/bin/$target-clang" + if (hostIsWindows) ".cmd" else "")
+}
+
+// ---------------------------------------------------------------------------
+// DPI motoru (src/main/rust/dpicore): Rust ile her ABI için libdpicore.so.
+// Uygulama onsuz çalışamaz; cargo yoksa derleme açık bir iletiyle durur.
+// ---------------------------------------------------------------------------
+val rustCoreSrc = file("src/main/rust/dpicore")
+val rustCoreOut = layout.buildDirectory.dir("intermediates/dpicoreLibs")
+val rustCoreTarget = layout.buildDirectory.dir("intermediates/dpicoreTarget")
+android.sourceSets.getByName("main").jniLibs.srcDir(rustCoreOut)
+
+val buildRustCore = tasks.register("buildRustCore") {
+    group = "build"
+    description = "DPI motorunu (Rust) her ABI için derler."
+    inputs.files(fileTree(rustCoreSrc) { include("src/**", "Cargo.toml", "Cargo.lock") })
+    outputs.dir(rustCoreOut)
+    doLast {
+        val cargoHome = System.getenv("CARGO_HOME")?.let(::File) ?: File(System.getProperty("user.home"), ".cargo")
+        val targets = listOf(
+            Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android26"),
+            Triple("armeabi-v7a", "armv7-linux-androideabi", "armv7a-linux-androideabi26"),
+            Triple("x86_64", "x86_64-linux-android", "x86_64-linux-android26"),
+        )
+        val install = "rustup target add " + targets.joinToString(" ") { it.second }
+        val cargo = findTool("cargo", listOf(cargoHome.resolve("bin")))
+            ?: throw GradleException("Rust (cargo) bulunamadı: DPI motoru derlenemiyor. https://rustup.rs ile kurun, sonra: $install")
+        targets.forEach { (abi, target, clang) ->
+            val proc = ProcessBuilder(cargo, "build", "--release", "--locked", "--lib", "--target", target)
+                .directory(rustCoreSrc).redirectErrorStream(true).apply {
+                    val key = target.uppercase().replace('-', '_')
+                    environment()["CARGO_TARGET_DIR"] = rustCoreTarget.get().asFile.absolutePath
+                    environment()["CARGO_TARGET_${key}_LINKER"] = ndkClang(clang).absolutePath
+                    // Android 15'in 16 KB sayfalı cihazları için hizalama.
+                    environment()["CARGO_TARGET_${key}_RUSTFLAGS"] =
+                        "-Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,-soname,libdpicore.so"
+                }.start()
+            val log = proc.inputStream.bufferedReader().readText()
+            if (proc.waitFor() != 0) {
+                throw GradleException("dpicore ($abi) derlenemedi. Rust hedefi eksikse: $install\n$log")
+            }
+            rustCoreTarget.get().asFile.resolve("$target/release/libdpicore.so")
+                .copyTo(rustCoreOut.get().asFile.resolve("$abi/libdpicore.so"), overwrite = true)
+        }
+    }
 }
 
 val buildWgBridge = tasks.register("buildWgBridge") {
@@ -339,18 +389,10 @@ val buildWgBridge = tasks.register("buildWgBridge") {
             out.deleteRecursively()
             return@doLast
         }
-        val osName = System.getProperty("os.name").lowercase()
-        val hostTag = when {
-            osName.startsWith("windows") -> "windows-x86_64"
-            osName.contains("mac") -> "darwin-x86_64"
-            else -> "linux-x86_64"
-        }
-        val ext = if (osName.startsWith("windows")) ".cmd" else ""
-        val bin = android.ndkDirectory.resolve("toolchains/llvm/prebuilt/$hostTag/bin")
         val abis = listOf(
-            Triple("arm64-v8a", "arm64", "aarch64-linux-android26-clang"),
-            Triple("armeabi-v7a", "arm", "armv7a-linux-androideabi26-clang"),
-            Triple("x86_64", "amd64", "x86_64-linux-android26-clang"),
+            Triple("arm64-v8a", "arm64", "aarch64-linux-android26"),
+            Triple("armeabi-v7a", "arm", "armv7a-linux-androideabi26"),
+            Triple("x86_64", "amd64", "x86_64-linux-android26"),
         )
         abis.forEach { (abi, goArch, clang) ->
             val dir = out.resolve(abi).apply { mkdirs() }
@@ -362,7 +404,7 @@ val buildWgBridge = tasks.register("buildWgBridge") {
             ).directory(wgBridgeSrc).redirectErrorStream(true).apply {
                 environment().putAll(mapOf(
                     "CGO_ENABLED" to "1", "GOOS" to "android", "GOARCH" to goArch, "GOARM" to "7",
-                    "CC" to bin.resolve(clang + ext).absolutePath, "GOFLAGS" to "-mod=readonly",
+                    "CC" to ndkClang(clang).absolutePath, "GOFLAGS" to "-mod=readonly",
                 ))
             }.start()
             val log = proc.inputStream.bufferedReader().readText()
@@ -395,7 +437,7 @@ tasks.register<Exec>("runNdkBuild") {
 }
 
 tasks.preBuild {
-    dependsOn("runNdkBuild", buildWgBridge)
+    dependsOn("runNdkBuild", buildWgBridge, buildRustCore)
 }
 
 // ---------------------------------------------------------------------------

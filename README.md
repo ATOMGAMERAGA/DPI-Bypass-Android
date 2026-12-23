@@ -58,7 +58,7 @@ Sorun sürerse [GitHub Issues](https://github.com/ATOMGAMERAGA/DPI-Bypass-Androi
 
 ## Geliştiriciler için
 
-**Gereksinimler:** JDK 17, Android SDK, NDK `26.3.11579264`, CMake `3.22.1` ve Go 1.23+.
+**Gereksinimler:** JDK 17, Android SDK, NDK `26.3.11579264`, Rust (kararlı sürüm; `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android`) ve Go 1.23+.
 
 ```bash
 git clone --recurse-submodules https://github.com/ATOMGAMERAGA/DPI-Bypass-Android.git
@@ -66,11 +66,12 @@ cd DPI-Bypass-Android
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 node --test tests/observer.test.cjs
 (cd app/src/main/go/wgbridge && go test ./...)
+(cd app/src/main/rust/dpicore && cargo test --release)
 ```
 
 Windows'ta son satır için `gradlew.bat` kullan. Submodüller eksikse `git submodule update --init --recursive` çalıştır. Debug APK `app/build/outputs/apk/debug/` altında oluşur; son kullanıcıya dağıtılacak sürüm yerine geçmez.
 
-Uygulama Android `VpnService` ile yerel TUN açar; [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) trafiği yerel SOCKS5 bağlantısına, [ByeDPI](https://github.com/hufrea/byedpi) DPI aşma motoruna taşır. VPN Tüneli için [wireguard-go](https://git.zx2c4.com/wireguard-go) + gVisor netstack, `app/src/main/go/wgbridge` altında Go ile `libwgbridge.so` olarak derlenir (Go 1.23+ gerekir; Go yoksa yerel derleme uyarı verip bu özelliği atlar, CI'da zorunludur). hev, derleme sırasında kopyalanan ağaçta küçük bir yamayla her bağlantının kaynak adresini yönlendiriciye iletir; uygulama bazlı ayrım bununla yapılır (bkz. `app/build.gradle.kts`, `patchHevSourceAddress`). Bağımlılık ve lisans bilgileri [NOTICE](NOTICE) dosyasında. Sürüm `gradle.properties` içindeki `VERSION_NAME` ve `VERSION_CODE` ile yönetilir. İmzalı sürüm hazırlama adımları [İmzalama Rehberi](docs/Imzalama-Rehberi.md) ve [CI/CD rehberi](CI-CD-ve-Google-Rehberi.md) içinde.
+Uygulama Android `VpnService` ile yerel TUN açar; [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) trafiği yerel SOCKS5 bağlantısına, Rust ile yazılmış DPI aşma motoruna (`app/src/main/rust/dpicore`, `libdpicore.so`) taşır. Motor, [ByeDPI](https://github.com/hufrea/byedpi) v13'ün Rust karşılığıdır ve aynı komut satırı parametrelerini kabul eder. VPN Tüneli için [wireguard-go](https://git.zx2c4.com/wireguard-go) + gVisor netstack, `app/src/main/go/wgbridge` altında Go ile `libwgbridge.so` olarak derlenir (Go 1.23+ gerekir; Go yoksa yerel derleme uyarı verip bu özelliği atlar, CI'da zorunludur). hev, derleme sırasında kopyalanan ağaçta küçük bir yamayla her bağlantının kaynak adresini yönlendiriciye iletir; uygulama bazlı ayrım bununla yapılır (bkz. `app/build.gradle.kts`, `patchHevSourceAddress`). Bağımlılık ve lisans bilgileri [NOTICE](NOTICE) dosyasında. Sürüm `gradle.properties` içindeki `VERSION_NAME` ve `VERSION_CODE` ile yönetilir. İmzalı sürüm hazırlama adımları [İmzalama Rehberi](docs/Imzalama-Rehberi.md) ve [CI/CD rehberi](CI-CD-ve-Google-Rehberi.md) içinde.
 
 ## Lisans
 

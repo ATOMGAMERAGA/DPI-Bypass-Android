@@ -1,0 +1,28 @@
+[package]
+name = "dpicore"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.75"
+license = "GPL-3.0-or-later"
+description = "DPI Bypass motoru: SOCKS5 proxy + DPI desync (ByeDPI v13'ün Rust karşılığı)"
+
+[lib]
+name = "dpicore"
+crate-type = ["cdylib", "rlib"]
+
+# Masaüstünde denemek ve ölçmek için: cargo run --release -- -i 127.0.0.1 -p 1080 --disorder 1
+[[bin]]
+name = "dpicore-cli"
+path = "src/bin/cli.rs"
+
+[dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

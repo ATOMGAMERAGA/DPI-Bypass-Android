@@ -4,7 +4,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * ByeDPI (ciadpi) SOCKS5 proxy motoru için JNI köprüsü.
+ * DPI motorunun (SOCKS5 proxy + desync) JNI köprüsü. Motor Rust ile yazılmıştır
+ * (`src/main/rust/dpicore`) ve ByeDPI (ciadpi) v13 komut satırıyla uyumludur.
  *
  * Karar/gerekçe: Bu uygulamada tüm stratejiler (gömülü presetler, otomatik test
  * ve "Gelişmiş" serbest metin) ByeDPI **komut satırı argümanları** olarak ifade
@@ -12,13 +13,12 @@ import kotlinx.coroutines.sync.withLock
  * kullanıyoruz; bu, tek bir kod yolu ile hem presetleri hem kullanıcı argümanlarını
  * destekler ve UI-parametre eşlemesi ile parametre kaymasını önler.
  *
- * ByeDPI native durumu tekildir (global `params`); aynı anda yalnızca tek instance
- * çalışabilir. Otomatik test motoru bu yüzden stratejileri **sırayla** dener.
+ * Aynı anda yalnızca tek motor çalışır. Otomatik test motoru bu yüzden stratejileri **sırayla** dener.
  */
 class ByeDpiProxy {
     companion object {
         init {
-            System.loadLibrary("byedpi")
+            System.loadLibrary("dpicore")
         }
     }
 

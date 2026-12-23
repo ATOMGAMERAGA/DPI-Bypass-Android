@@ -13,8 +13,8 @@ the Free Software Foundation, either version 3 of the License, or
 1) ByeDPI (ciadpi)
    - Kaynak: https://github.com/hufrea/byedpi
    - Lisans: GPL-3.0
-   - Rol: SOCKS5 proxy + DPI desync motoru (git submodule:
-     app/src/main/cpp/byedpi)
+   - Rol: SOCKS5 proxy + DPI desync motoru. app/src/main/rust/dpicore, ByeDPI
+     v0.13'ün (078842b) Rust'a aktarılmış hâlidir (libdpicore.so)
 
 2) hev-socks5-tunnel
    - Kaynak: https://github.com/heiher/hev-socks5-tunnel
@@ -26,7 +26,7 @@ the Free Software Foundation, either version 3 of the License, or
    - Kaynak: https://github.com/dovecoteescapee/ByeDPIAndroid
    - Lisans: GPL-3.0
    - Rol: Native (JNI/CMake) entegrasyonu ve VpnService yaklaşımı bu projeden
-     incelenip temel alınmıştır. cpp/native-lib.c, cpp/utils.c, jni/*.mk
+     incelenip temel alınmıştır. jni/*.mk
      dosyaları bu projeden uyarlanmıştır (paket adı değiştirilerek).
 
 4) wireguard-go (golang.zx2c4.com/wireguard)
