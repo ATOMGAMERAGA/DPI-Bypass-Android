@@ -9,11 +9,14 @@
 //!  * İlk yanıttan önce gelen üçüncü ve sonraki istemci parçaları kaybolmaz.
 //!  * Tanıtıcı sınırı (EMFILE) motoru kapatmaz; kabul kısa süre ertelenir.
 //!  * Yavaş alan adı çözümü diğer bağlantıları bekletmez.
+//!  * Birkaç parça hâlinde gelen ClientHello önce birleştirilir, yöntem tamamına uygulanır.
+//!  * `--low-latency`: büyük aktarımlar hattı doldurup ping'i yükseltmez (bkz. `pace`).
 
 pub mod args;
 pub mod desync;
 pub mod engine;
 pub mod packets;
+mod pace;
 pub mod sys;
 
 #[cfg(target_os = "android")]

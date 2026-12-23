@@ -7,6 +7,7 @@
 
 use crate::args::{Params, DEFAULT_MAX_OPEN, DETECT_HTTP_LOCAT, DETECT_TLS_ERR, DETECT_TORST, IS_HTTP, IS_HTTPS, IS_TCP, IS_UDP};
 use crate::desync::{send_udp, Cuts, Job, Step};
+use crate::pace::{self, Track};
 use crate::{packets, sys};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -33,6 +34,8 @@ const UDP_HEADER: usize = 22;
 /// Bir olayda art arda işlenecek en çok okuma: yoğun bir akış diğerlerini aç bırakmaz.
 const TUNNEL_BURST: usize = 8;
 const UDP_BURST: usize = 64;
+/// Bölünmüş ilk iletinin kalanı için en uzun bekleme.
+const FIRST_DATA_WAIT: Duration = Duration::from_millis(200);
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 const S5_OK: u8 = 0;
@@ -92,6 +95,10 @@ struct Conn {
     cache: bool,
     cuts: Option<Cuts>,
     job: Option<Box<Job>>,
+    /// Kurulu zamanlayıcının anı; eskiyen zamanlayıcılar yok sayılır.
+    wake: Option<Instant>,
+    /// `--low-latency`: taşınan bayt; büyük aktarım olunca izlemeye alınır.
+    moved: usize,
 }
 
 #[derive(Default)]
@@ -130,6 +137,9 @@ pub struct Engine {
     free: Vec<usize>,
     limit: usize,
     timers: BinaryHeap<Reverse<(Instant, u64)>>,
+    tracks: Vec<Track>,
+    pace_at: Option<Instant>,
+    pace_last: Instant,
     cache: HashMap<SocketAddr, (usize, Instant)>,
     buf: Vec<u8>,
     stop: Arc<OwnedFd>,
@@ -195,6 +205,9 @@ impl Engine {
             slots: Vec::new(),
             free: Vec::new(),
             timers: BinaryHeap::new(),
+            tracks: Vec::new(),
+            pace_at: None,
+            pace_last: Instant::now(),
             cache: HashMap::new(),
             stop: Arc::new(event_fd()?),
             dns_wake: Arc::new(event_fd()?),
@@ -313,6 +326,8 @@ impl Engine {
             cache: false,
             cuts: None,
             job: None,
+            wake: None,
+            moved: 0,
         });
         let mut ev = libc::epoll_event { events: interest, u64: self.token(idx) };
         // SAFETY: her iki tanıtıcı da açık.
@@ -353,13 +368,16 @@ impl Engine {
     // ---- Zamanlayıcılar ----
 
     fn schedule(&mut self, idx: usize, after: Duration) {
-        self.timers.push(Reverse((Instant::now() + after, self.token(idx))));
+        let at = Instant::now() + after;
+        self.conn_mut(idx).wake = Some(at);
+        self.timers.push(Reverse((at, self.token(idx))));
     }
 
     fn next_timeout(&self) -> i32 {
-        match self.timers.peek() {
+        let timer = self.timers.peek().map(|Reverse((at, _))| *at);
+        match timer.into_iter().chain(self.pace_at).min() {
             None => -1,
-            Some(Reverse((at, _))) => {
+            Some(at) => {
                 let left = at.saturating_duration_since(Instant::now());
                 left.as_micros().div_ceil(1000).min(60_000) as i32
             }
@@ -374,11 +392,65 @@ impl Engine {
             }
             self.timers.pop();
             let Some(idx) = self.lookup(token) else { continue };
-            let flow = if idx == LISTENER { self.set_interest(LISTENER, IN) } else { self.drive(idx, false) };
+            if self.conn(idx).wake != Some(at) {
+                continue;
+            }
+            self.conn_mut(idx).wake = None;
+            let flow = match self.conn(idx).state {
+                State::Listen => self.set_interest(LISTENER, IN),
+                // İlk iletinin kalanı gelmedi: eldekiyle devam edilir.
+                State::Desync => self.first_data_ready(idx),
+                _ => self.drive(idx, false),
+            };
             if flow.is_err() && idx != LISTENER {
                 self.close(idx);
             }
         }
+        if self.pace_at.is_some_and(|at| at <= now) {
+            self.run_pace(now);
+        }
+    }
+
+    // ---- Düşük gecikme ----
+
+    /// Büyük aktarım yapan bağlantıyı izlemeye alır.
+    fn watch_bulk(&mut self, idx: usize, n: usize) {
+        let conn = self.conn_mut(idx);
+        let before = conn.moved;
+        conn.moved += n;
+        if before >= pace::BULK || conn.moved < pace::BULK {
+            return;
+        }
+        let server = if conn.server { Some(idx) } else { conn.pair };
+        let Some(server) = server else { return };
+        let token = self.token(server);
+        if self.tracks.iter().all(|t| t.token != token) {
+            self.tracks.push(Track::new(token, self.fd(server)));
+        }
+        if self.pace_at.is_none() {
+            self.pace_last = Instant::now();
+            self.pace_at = Some(self.pace_last + pace::TICK);
+        }
+    }
+
+    fn run_pace(&mut self, now: Instant) {
+        let seconds = now.duration_since(self.pace_last).as_secs_f64().max(0.001);
+        self.pace_last = now;
+        let mut tracks = std::mem::take(&mut self.tracks);
+        tracks.retain_mut(|t| {
+            let Some(idx) = self.lookup(t.token) else { return false };
+            let keep = t.tick(seconds);
+            if !keep {
+                // Yeniden büyürse tekrar izlenebilsin.
+                self.conn_mut(idx).moved = 0;
+                if let Some(client) = self.conn(idx).pair {
+                    self.conn_mut(client).moved = 0;
+                }
+            }
+            keep
+        });
+        self.tracks = tracks;
+        self.pace_at = (!self.tracks.is_empty()).then(|| now + pace::TICK);
     }
 
     // ---- Olaylar ----
@@ -657,7 +729,19 @@ impl Engine {
         };
         let conn = self.slots[client].conn.as_mut().ok_or(Close)?;
         conn.buf.extend_from_slice(&self.buf[..n]);
-        if conn.group == 0 {
+        if conn.offset == 0 && packets::is_partial(&conn.buf, self.params.bfsize) {
+            if conn.wake.is_none() {
+                self.schedule(client, FIRST_DATA_WAIT);
+            }
+            return Ok(());
+        }
+        self.first_data_ready(client)
+    }
+
+    /// İlk ileti tamam (ya da beklemekten vazgeçildi): strateji grubu seçilip gönderilir.
+    fn first_data_ready(&mut self, client: usize) -> Flow {
+        self.conn_mut(client).wake = None;
+        if self.conn(client).group == 0 {
             let server = self.pair(client)?;
             let port = self.conn(server).addr.map_or(0, |a| a.port());
             let data = &self.conn(client).buf;
@@ -878,6 +962,9 @@ impl Engine {
 
     /// Ortak tampondaki ilk `n` baytı karşı uca yazar; sığmayan kısım saklanır.
     fn forward(&mut self, from: usize, to: usize, n: usize) -> std::result::Result<bool, Close> {
+        if self.params.low_latency {
+            self.watch_bulk(from, n);
+        }
         let sent = match sys::send(self.fd(to), &self.buf[..n], 0) {
             Ok(sent) => sent,
             Err(e) if sys::would_block(&e) => 0,
