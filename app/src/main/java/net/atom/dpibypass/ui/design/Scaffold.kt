@@ -1,5 +1,10 @@
 package net.atom.dpibypass.ui.design
 
+import kotlinx.coroutines.CoroutineScope
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -186,7 +191,9 @@ fun AppScaffold(
         Box(
             Modifier
                 .fillMaxSize()
-                .backdropSource(screenBackdrop),
+                .backdropSource(screenBackdrop)
+                // Klavye açılınca yazılan alan onun altında kalmasın.
+                .imePadding(),
         ) {
             content(PaddingValues(top = statusBar + 6.dp))
         }
@@ -342,6 +349,16 @@ internal fun easeTitle(collapse: Float): Float =
 /** Camın eğrisi: yazıdan sonra gelir, son ana kadar tam yoğunlaşmaz. */
 internal fun easeGlass(collapse: Float): Float =
     Motion.Emphasized.transform(((collapse - 0.05f) / 0.8f).coerceIn(0f, 1f))
+
+/**
+ * Ekran görünürken çalışan iş; uygulama arka plana geçince durur. Sayaç ve istatistik
+ * döngüleri eskiden ekran kapalıyken de sürüp pil harcıyordu.
+ */
+@Composable
+fun WhileVisible(vararg keys: Any?, block: suspend CoroutineScope.() -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, *keys) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED, block) }
+}
 
 /** Dikey boşluk kısayolu — ekranlarda tekrar eden Spacer'ları sadeleştirir. */
 @Composable

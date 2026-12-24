@@ -1,5 +1,8 @@
 package net.atom.dpibypass.ui.home
 
+import net.atom.dpibypass.ui.design.WhileVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,6 +115,7 @@ import net.atom.dpibypass.vpn.DpiVpnService
 // olduğu için ölçümler artık ilk ekranda.
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: AppViewModel,
@@ -129,6 +133,7 @@ fun HomeScreen(
     val update by viewModel.update.collectAsStateWithLifecycle()
     val pausedUntil by viewModel.pausedUntil.collectAsStateWithLifecycle()
     val failure by viewModel.connectionFailure.collectAsStateWithLifecycle()
+    val permissionDenied by viewModel.vpnPermissionDenied.collectAsStateWithLifecycle()
 
     // Bağlantı durumu her değiştiğinde ağ yeniden çözülür: Wi-Fi'dan mobile
     // geçmiş olabiliriz ve gösterilen sağlayıcı bayatlamamalı.
@@ -146,7 +151,7 @@ fun HomeScreen(
     // Canlı süre sayacı: yalnızca bağlıyken çalışır, saniyede bir tik atar.
     // Yalnızca [Live] içinde okunur: her saniye bütün ekran değil, sayaçlar yenilenir.
     val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state, connectedSince, pausedUntil) {
+    WhileVisible(state, connectedSince, pausedUntil) {
         while ((state == ConnectionState.Connected && connectedSince > 0L) || pausedUntil > 0L) {
             now.longValue = System.currentTimeMillis()
             delay(1000)
@@ -219,11 +224,12 @@ fun HomeScreen(
                 VSpace(20.dp)
 
                 // 1 — Bağlam rozetleri
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .entrance(entrance, 0),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TagBadge(if (auto) "OTOMATİK" else "MANUEL", color = MaterialTheme.colorScheme.primary)
                     // Taşıyıcı rozeti: "hangi ağdayım" sorusunun ilk yarısı.
@@ -288,7 +294,11 @@ fun HomeScreen(
                         )
                     }
                     // Bağlantı kurulamadıysa nedeni (iç kod değil, okunur açıklama).
-                    failure?.takeIf { state == ConnectionState.Failed }?.let {
+                    when {
+                        state == ConnectionState.Failed -> failure
+                        state == ConnectionState.Disconnected && permissionDenied -> VPN_DENIED
+                        else -> null
+                    }?.let {
                         VSpace(6.dp)
                         Text(
                             text = it,
@@ -490,6 +500,9 @@ fun HomeScreen(
         }
     }
 }
+
+private const val VPN_DENIED = "VPN izni verilmedi, bu yüzden bağlanılamadı. Düğmeye yeniden dokunup açılan pencerede \"Tamam\"ı seç. " +
+    "Pencere hiç açılmıyorsa telefonun VPN ayarlarında başka bir uygulama \"Her zaman açık\" olabilir; önce onu kapat."
 
 /** Kendi yenilenme alanı: içinde okunan sayaç yalnızca burayı yeniden kurar. */
 @Composable

@@ -1,5 +1,12 @@
 package net.atom.dpibypass.ui
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import net.atom.dpibypass.R
+import android.widget.Toast
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -98,7 +105,9 @@ class MainActivity : ComponentActivity() {
             // Sonuç rehbere de bildirilir: ret ayrı bir düzeltme adımıyla gösterilir.
             viewModel.onVpnPermissionResult(result.resultCode == RESULT_OK)
             if (result.resultCode == RESULT_OK) {
-                ServiceController.start(this)
+                ServiceController.start(this, visible = true)
+            } else {
+                Toast.makeText(this, R.string.vpn_permission_denied, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -106,9 +115,17 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        maybeRequestNotificationPermission()
-
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) {
+            maybeRequestNotificationPermission()
+            handle(intent)
+        }
+        lifecycleScope.launch {
+            viewModel.saveError.collect {
+                if (it == null) return@collect
+                Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
+                viewModel.clearSaveError()
+            }
+        }
         lifecycleScope.launch {
             viewModel.connectionState.collect { ShortcutActivity.publish(this@MainActivity, it == ConnectionState.Connected) }
         }
@@ -131,7 +148,7 @@ class MainActivity : ComponentActivity() {
                         onConnect = { connect() },
                         onConnectAnyway = { connect(force = true) },
                         onDisconnect = ::disconnect,
-                        onPause = { ServiceController.pause(this) },
+                        onPause = { ServiceController.pause(this, visible = true) },
                         onRequestTile = ::requestQuickTile,
                         discordInstalled = discordInstalled,
                         updateActions = updateActions,
@@ -180,14 +197,14 @@ class MainActivity : ComponentActivity() {
         val prepare = VpnService.prepare(this)
         viewModel.clearVpnPermissionDenied()
         if (prepare != null) {
-            vpnPermissionLauncher.launch(prepare)
+            runCatching { vpnPermissionLauncher.launch(prepare) }.onFailure { viewModel.onVpnPermissionResult(false) }
         } else {
-            ServiceController.start(this)
+            ServiceController.start(this, visible = true)
         }
     }
 
     private fun disconnect() {
-        ServiceController.stop(this)
+        ServiceController.stop(this, visible = true)
     }
 
     /** Hızlı Panel kısayolunu (Android 13+ sistem onayıyla) ekle. */
@@ -330,7 +347,9 @@ private fun AppRoot(
             NavHost(
                 navController = navController,
                 startDestination = Dest.Home.route,
-                modifier = if (tablet) Modifier.padding(start = 88.dp) else Modifier,
+                // Yatay tutunca kamera deliği ve yandaki gezinme düğmeleri içeriğin üstüne binmesin.
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(start = if (tablet) 88.dp else 0.dp),
                 enterTransition = { enter },
                 exitTransition = { exit },
                 popEnterTransition = { enter },

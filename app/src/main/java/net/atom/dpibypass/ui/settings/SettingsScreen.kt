@@ -65,7 +65,10 @@ import net.atom.dpibypass.ui.AppViewModel
 import net.atom.dpibypass.ui.design.AppButton
 import net.atom.dpibypass.ui.design.AppCard
 import net.atom.dpibypass.ui.design.AppScreen
-import net.atom.dpibypass.ui.design.AppTextField
+import net.atom.dpibypass.ui.design.SavedTextField
+import net.atom.dpibypass.ui.design.WhileVisible
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import net.atom.dpibypass.ui.design.ButtonTone
 import net.atom.dpibypass.ui.design.ChoiceDialog
 import net.atom.dpibypass.ui.design.ListRow
@@ -246,10 +249,12 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 VSpace(12.dp)
-                AppTextField(
+                SavedTextField(
                     value = settings.customDohUrl,
-                    onValueChange = viewModel::setCustomDohUrl,
+                    onSave = viewModel::setCustomDohUrl,
                     placeholder = "https://1.1.1.1/dns-query · dns.adguard.com · 9.9.9.9",
+                    modifier = Modifier.testTag("custom-dns"),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 )
                 VSpace(12.dp)
                 DnsEffectNote(
@@ -271,9 +276,9 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 VSpace(12.dp)
-                AppTextField(
+                SavedTextField(
                     value = settings.extraBlockedHosts,
-                    onValueChange = viewModel::setExtraBlockedHosts,
+                    onSave = viewModel::setExtraBlockedHosts,
                     placeholder = "discord.com, media.discordapp.net",
                     singleLine = false,
                 )
@@ -618,7 +623,7 @@ private fun rememberUsage(): AppUsage.Snapshot {
     val context = LocalContext.current
     // Son okunan değer sekme değişince kaybolmaz; ekran boş kutucukla açılmaz.
     var snapshot by remember { mutableStateOf(lastUsage) }
-    LaunchedEffect(context) {
+    WhileVisible(context) {
         while (true) {
             // Pil/trafik/güç sorguları sistem servislerine bağlayıcı çağrısıdır; ana
             // iş parçacığında yapılınca sekme geçişi ve kaydırma takılıyordu.

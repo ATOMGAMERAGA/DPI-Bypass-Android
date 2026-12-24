@@ -5,7 +5,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.util.Http
-import net.atom.dpibypass.vpn.DpiVpnService
+import net.atom.dpibypass.engine.LocalPorts
 import net.atom.dpibypass.vpn.VpnState
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -97,7 +97,7 @@ class UpdateSource(
         fun defaultClients(): List<OkHttpClient> {
             val direct = Http.base.newBuilder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
             if (VpnState.state.value != ConnectionState.Connected) return listOf(direct)
-            val engine = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", DpiVpnService.PROXY_PORT))
+            val engine = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", LocalPorts.proxy))
             return listOf(direct, direct.newBuilder().proxy(engine).build())
         }
     }

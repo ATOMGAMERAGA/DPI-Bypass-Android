@@ -1,6 +1,7 @@
 package net.atom.dpibypass.vpn
 
 import net.atom.dpibypass.data.AppFilterMode
+import net.atom.dpibypass.data.OperationMode
 import net.atom.dpibypass.data.Settings
 import net.atom.dpibypass.social.ExitMatcher
 import net.atom.dpibypass.social.ExitServer
@@ -37,6 +38,39 @@ data class TunnelConfig(
             VpnTunnelConfig.from(settings),
             settings.lowLatency,
         )
+    }
+}
+
+/** Kullanıcının motor seçimi. Bağlıyken değişirse servis tüneli kapatmadan uygular. */
+sealed interface EngineChoice {
+    data object Auto : EngineChoice
+    data class Preset(val id: String) : EngineChoice
+    data class Custom(val args: String) : EngineChoice
+
+    companion object {
+        /**
+         * Serbest argüman elle seçimin parçasıdır. Eskiden Otomatik'e dönülse de sürüyordu:
+         * ekran "Otomatik seçim açık" derken motor eski argümanlarla çalışıyordu.
+         */
+        fun from(settings: Settings): EngineChoice = when {
+            settings.operationMode == OperationMode.Auto -> Auto
+            settings.advancedEnabled && settings.advancedArgs.isNotBlank() -> Custom(settings.advancedArgs.trim())
+            else -> Preset(settings.selectedStrategyId)
+        }
+    }
+}
+
+/**
+ * Tünele yazılacak DNS adresleri. IPv6 yakalanmıyorken tek bir IPv6 DNS bile yazılırsa
+ * Android bütün IPv6 trafiğini tünelin YANINDAN geçirir ve engeller geri gelir: IPv4
+ * adres varsa IPv6 olanlar yazılmaz, yalnız IPv6 verildiyse IPv6 da tünele alınır.
+ */
+data class TunDns(val servers: List<String>, val captureIpv6: Boolean) {
+    companion object {
+        fun of(servers: List<String>, ipv6Captured: Boolean): TunDns {
+            val v4 = servers.filter { ':' !in it }
+            return if (ipv6Captured || v4.isEmpty()) TunDns(servers, true) else TunDns(v4, false)
+        }
     }
 }
 

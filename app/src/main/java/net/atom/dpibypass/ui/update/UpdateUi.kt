@@ -84,7 +84,7 @@ fun UpdateDialog(state: UpdateState, actions: UpdateActions) {
             }
             VSpace(18.dp)
             Column(
-                modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 if (release.notes.isEmpty()) {

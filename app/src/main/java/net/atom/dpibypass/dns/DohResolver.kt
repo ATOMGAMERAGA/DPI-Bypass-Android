@@ -1,10 +1,16 @@
 package net.atom.dpibypass.dns
 
 import android.util.Log
+import net.atom.dpibypass.data.Settings
+import okhttp3.Dns
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 /**
@@ -67,56 +73,82 @@ enum class DohProvider(
 }
 
 /**
- * DoH JSON API (RFC 8484 uyumlu sağlayıcıların ?name=&type= JSON arayüzü) ile
- * A/AAAA çözümlemesi yapan hafif çözümleyici.
+ * DoH ile A/AAAA çözümlemesi yapan hafif çözümleyici.
+ *
+ * Asıl biçim RFC 8484'tür (`?dns=`, ikili ileti): her sağlayıcının `/dns-query` adresi
+ * bunu anlar. Eskiden yalnız JSON biçimi (`?name=&type=`) kullanılıyordu; Google,
+ * AdGuard ve Quad9 bunu o adreste KABUL ETMEZ. O sağlayıcılardan biri seçiliyken hiçbir
+ * hedef çözülemiyor, otomatik yöntem seçimi ölçüm yapmadan listenin ilkine düşüyordu.
+ * JSON, yalnız onu destekleyen özel sunucular için yedektir.
+ *
+ * [bootstrap]: DoH sunucusunun kendi adı (IP yazılmadıysa) buradan çözülür. Boş dönerse
+ * telefonun DNS'ine bakılır.
  */
 class DohResolver(
     private val endpointUrl: String = DohProvider.Cloudflare.url,
+    private val bootstrap: (String) -> List<String> = { emptyList() },
 ) {
-    private val client: OkHttpClient get() = sharedClient
+    private val client: OkHttpClient by lazy {
+        sharedClient.newBuilder().dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                bootstrap(hostname).filter(DnsPlanner::isIpLiteral)
+                    .mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
+                    .ifEmpty { Dns.SYSTEM.lookup(hostname) }
+        }).build()
+    }
 
     /**
      * Verilen host için IP adreslerini döndürür (önce A, boşsa AAAA).
      * Ağ/engel durumunda boş liste döner (çağıran karar verir).
      */
-    fun resolve(host: String): List<String> {
-        resolveType(host, 1).takeIf { it.isNotEmpty() }?.let { return it } // A
-        return resolveType(host, 28) // AAAA
+    fun resolve(host: String): List<String> =
+        resolveType(host, DnsMessage.A).ifEmpty { resolveType(host, DnsMessage.AAAA) }
+
+    private fun resolveType(host: String, type: Int): List<String> = try {
+        val base = endpointUrl.toHttpUrlOrNull()
+        val query = DnsMessage.query(host, type)
+        if (base == null || query == null) emptyList() else wire(base, query, type) ?: json(base, host, type)
+    } catch (e: Exception) {
+        Log.w(TAG, "DoH çözümleme başarısız ($host): ${e.message}")
+        emptyList()
     }
 
-    private fun resolveType(host: String, type: Int): List<String> {
-        return try {
-            val base = endpointUrl.toHttpUrlOrNull() ?: return emptyList()
-            val url = base.newBuilder()
-                .addQueryParameter("name", host)
-                .addQueryParameter("type", type.toString())
-                .build()
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/dns-json")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string() ?: return emptyList()
-                val json = JSONObject(body)
-                val answers = json.optJSONArray("Answer") ?: return emptyList()
-                buildList {
-                    for (i in 0 until answers.length()) {
-                        val answer = answers.getJSONObject(i)
-                        if (answer.optInt("type") == type) {
-                            answer.optString("data").takeIf { it.isNotBlank() }?.let { add(it) }
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "DoH çözümleme başarısız ($host): ${e.message}")
-            emptyList()
+    /** @return adresler; sunucu ikili biçimi desteklemiyorsa null. */
+    private fun wire(base: HttpUrl, query: ByteArray, type: Int): List<String>? {
+        val dns = query.toByteString().base64Url().trimEnd('=')
+        return get(base.newBuilder().addQueryParameter("dns", dns).build(), WIRE) { response ->
+            val body = response.body
+            if (!response.isSuccessful || body?.contentType()?.toString()?.startsWith(WIRE) != true) null
+            else DnsMessage.addresses(body.bytes(), type)
         }
     }
 
+    private fun json(base: HttpUrl, host: String, type: Int): List<String> {
+        val url = base.newBuilder().addQueryParameter("name", host).addQueryParameter("type", type.toString()).build()
+        return get(url, "application/dns-json") { response ->
+            if (!response.isSuccessful) return@get emptyList()
+            val answers = JSONObject(response.body?.string().orEmpty()).optJSONArray("Answer") ?: return@get emptyList()
+            (0 until answers.length()).map(answers::getJSONObject)
+                .filter { it.optInt("type") == type }
+                .map { it.optString("data") }.filter { it.isNotBlank() }
+        }
+    }
+
+    private fun <T> get(url: HttpUrl, accept: String, read: (Response) -> T): T =
+        client.newCall(Request.Builder().url(url).header("Accept", accept).build()).execute().use(read)
+
     companion object {
         private const val TAG = "DohResolver"
+        private const val WIRE = "application/dns-message"
+
+        /**
+         * Ayarlardaki DNS ile çözer. Özel alana sunucu ADI yazıldıysa o ad, seçili
+         * sağlayıcının DoH'undan çözülür; telefonun (ele geçirilmiş olabilecek) DNS'inden değil.
+         */
+        fun of(settings: Settings): DohResolver {
+            val provider by lazy { DohResolver(settings.dohProvider.url) }
+            return DohResolver(settings.effectiveDohUrl()) { host -> provider.resolve(host) }
+        }
 
         /** Tüm çözümleyiciler bağlantıları paylaşır: aynı DoH sunucusuna tekrar TLS kurulmaz. */
         private val sharedClient: OkHttpClient by lazy {

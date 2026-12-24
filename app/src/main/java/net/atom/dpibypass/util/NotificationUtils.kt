@@ -13,7 +13,6 @@ import androidx.core.app.NotificationManagerCompat
 import net.atom.dpibypass.R
 import net.atom.dpibypass.ui.MainActivity
 import net.atom.dpibypass.vpn.DpiVpnService
-import net.atom.dpibypass.vpn.VpnState
 
 /**
  * Bildirimler ve Samsung Now Bar / Android 16 "Live Update" entegrasyonu.
@@ -109,6 +108,9 @@ object NotificationUtils {
         manager.createNotificationChannel(channel)
     }
 
+    /** Bildirimin anlattığı durum; düğmeler de buna göre seçilir. */
+    enum class Phase { Off, Connecting, Connected, Paused }
+
     /**
      * Bağlantı durum bildirimi. Bildirim küçük ikonu tek renk beyaz siluettir
      * (ic_notification), Android bunu tepside beyaz gösterir.
@@ -120,7 +122,7 @@ object NotificationUtils {
         context: Context,
         title: String,
         content: String,
-        connected: Boolean,
+        phase: Phase,
         liveIndicator: Boolean = false,
         connectedSinceMs: Long = System.currentTimeMillis(),
         shortStatus: String? = null,
@@ -130,8 +132,8 @@ object NotificationUtils {
                 context = context,
                 title = title,
                 content = content,
-                connected = connected,
-                ongoing = connected || liveIndicator,
+                phase = phase,
+                ongoing = phase == Phase.Connected || liveIndicator,
                 connectedSinceMs = connectedSinceMs,
                 shortStatus = shortStatus,
                 colorized = colorized,
@@ -174,7 +176,7 @@ object NotificationUtils {
         context: Context,
         title: String,
         content: String,
-        connected: Boolean,
+        phase: Phase,
         ongoing: Boolean,
         connectedSinceMs: Long,
         shortStatus: String?,
@@ -186,15 +188,18 @@ object NotificationUtils {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val connected = phase == Phase.Connected
+        // Bağlanırken de "Kes" gösterilir: vazgeçmenin başka yolu yoktu.
+        val running = connected || phase == Phase.Connecting
         val actionIntent = PendingIntent.getService(
             context, 1,
             Intent(context, DpiVpnService::class.java).setAction(
-                if (connected) DpiVpnService.ACTION_STOP else DpiVpnService.ACTION_START
+                if (running) DpiVpnService.ACTION_STOP else DpiVpnService.ACTION_START
             ),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val actionLabel = context.getString(
-            if (connected) R.string.action_disconnect else R.string.action_connect
+            if (running) R.string.action_disconnect else R.string.action_connect
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -209,7 +214,7 @@ object NotificationUtils {
             .setContentIntent(contentIntent)
             .addAction(0, actionLabel, actionIntent)
             .apply {
-                if (!connected && VpnState.pausedUntil.value > 0L) {
+                if (phase == Phase.Paused) {
                     val stop = Intent(context, DpiVpnService::class.java).setAction(DpiVpnService.ACTION_STOP)
                     addAction(0, context.getString(R.string.action_stay_off), PendingIntent.getService(context, 3, stop, PendingIntent.FLAG_IMMUTABLE))
                 }

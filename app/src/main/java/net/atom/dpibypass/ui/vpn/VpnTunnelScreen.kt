@@ -1,5 +1,8 @@
 package net.atom.dpibypass.ui.vpn
 
+import net.atom.dpibypass.ui.design.WhileVisible
+import androidx.compose.runtime.saveable.rememberSaveable
+import net.atom.dpibypass.util.searchKey
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -128,10 +131,10 @@ object VpnView {
 
     /** Uygulama listesi: VPN'e seçilenler başta; arama yoksa sistem uygulamaları gizlenir. */
     fun visibleApps(apps: List<AppEntry>, selected: Set<String>, query: String, limit: Int = 60): List<AppEntry> {
-        val q = query.trim().lowercase()
+        val q = query.searchKey()
         val base = if (q.isEmpty()) apps.filter { !it.system || it.packageName in selected }
-        else apps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-        return base.sortedWith(compareByDescending<AppEntry> { it.packageName in selected }.thenBy { it.label.lowercase() }).take(limit)
+        else apps.filter { it.sortKey.contains(q) || it.packageName.lowercase().contains(q) }
+        return base.sortedWith(compareByDescending<AppEntry> { it.packageName in selected }.thenBy { it.sortKey }).take(limit)
     }
 
     fun formatBytes(n: Long): String = when {
@@ -156,7 +159,7 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
     val haptics = rememberHaptics()
 
     LaunchedEffect(Unit) { viewModel.loadInstalledApps() }
-    LaunchedEffect(Unit) {
+    WhileVisible {
         while (true) {
             viewModel.refreshVpnStatus()
             delay(3_000)
@@ -166,11 +169,11 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
         uri?.let(viewModel::importVpnConfig)
     }
 
-    val config = WireGuardConfig.parseOrNull(settings.vpnConfig)
+    val config = remember(settings.vpnConfig) { WireGuardConfig.parseOrNull(settings.vpnConfig) }
     val headline = VpnView.headline(settings, viewModel.vpnBridgeAvailable, connection, status, probe)
     var pasteOpen by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     AppScreen(
         title = "VPN Tüneli",
@@ -325,7 +328,7 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 AppTextField(value = query, onValueChange = { query = it }, placeholder = "Uygulama ara", leadingIcon = Icons.Rounded.Search)
-                val visible = VpnView.visibleApps(apps, settings.vpnApps, query)
+                val visible = remember(apps, settings.vpnApps, query) { VpnView.visibleApps(apps, settings.vpnApps, query) }
                 if (apps.isEmpty()) {
                     Text("Uygulamalar yükleniyor…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
