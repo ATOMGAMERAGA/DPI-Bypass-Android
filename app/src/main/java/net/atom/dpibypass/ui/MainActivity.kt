@@ -3,15 +3,19 @@ package net.atom.dpibypass.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,6 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import net.atom.dpibypass.data.ConnectionState
+import net.atom.dpibypass.ui.design.LocalReduceMotion
+import net.atom.dpibypass.ui.help.HelpScreen
+import net.atom.dpibypass.ui.nav.HelpRoute
+import net.atom.dpibypass.ui.update.UpdateActions
+import net.atom.dpibypass.ui.update.UpdateDialog
+import net.atom.dpibypass.update.Releases
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -92,6 +105,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         maybeRequestNotificationPermission()
 
+        if (savedInstanceState == null) handle(intent)
+        lifecycleScope.launch {
+            viewModel.connectionState.collect { ShortcutActivity.publish(this@MainActivity, it == ConnectionState.Connected) }
+        }
+
         // Paket sorgusu kompozisyonun dışında bir kez yapılır; eskiden her ayar
         // değişikliğindeki yeniden kompozisyonda PackageManager'a gidiliyordu.
         val discordInstalled = isDiscordInstalled()
@@ -100,18 +118,52 @@ class MainActivity : ComponentActivity() {
             DpiBypassTheme(themePref = settings.theme) {
                 // Haptik tercihi tüm arayüze buradan akar; her bileşen kendi
                 // ayarını okumak zorunda kalmaz.
-                CompositionLocalProvider(LocalHapticsEnabled provides settings.haptics) {
+                Motion.reduced = settings.reduceMotion
+                CompositionLocalProvider(
+                    LocalHapticsEnabled provides settings.haptics,
+                    LocalReduceMotion provides settings.reduceMotion,
+                ) {
                     AppRoot(
                         viewModel = viewModel,
                         onConnect = { connect() },
                         onConnectAnyway = { connect(force = true) },
                         onDisconnect = ::disconnect,
+                        onPause = { ServiceController.pause(this) },
                         onRequestTile = ::requestQuickTile,
                         discordInstalled = discordInstalled,
+                        updateActions = updateActions,
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.onResume()
+    }
+
+    /** "Yeni sürüm" bildirimine dokunuldu. */
+    private fun handle(intent: Intent?) {
+        if (intent?.action == ACTION_UPDATE) viewModel.showUpdate()
+    }
+
+    private val updateActions by lazy {
+        UpdateActions(
+            install = viewModel::installUpdate,
+            later = viewModel::updateLater,
+            cancel = viewModel::cancelUpdate,
+            openPermission = {
+                val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                runCatching { startActivity(page) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } }
+            },
+            openPage = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Releases.PAGE))) } },
+        )
     }
 
     /**
@@ -160,6 +212,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    companion object {
+        const val ACTION_UPDATE = "net.atom.dpibypass.UPDATE"
+    }
 }
 
 @Composable
@@ -168,8 +223,10 @@ private fun AppRoot(
     onConnect: () -> Unit,
     onConnectAnyway: () -> Unit,
     onDisconnect: () -> Unit,
+    onPause: () -> Unit,
     onRequestTile: () -> Unit,
     discordInstalled: Boolean,
+    updateActions: UpdateActions,
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -182,7 +239,7 @@ private fun AppRoot(
     // Ekran geçişi: derinlik ekseni. Giren ekran hafifçe büyüyerek ve aşağıdan
     // gelerek yerleşir, çıkan ekran öne doğru büyüyüp solar. Yatay kaydırma
     // seçilmedi, çünkü dock sekmelerinin sırası hiyerarşik bir yol değildir.
-    val enter = fadeIn(tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate)) +
+    val enter = if (settings.reduceMotion) EnterTransition.None else fadeIn(tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate)) +
         scaleIn(
             initialScale = 0.965f,
             animationSpec = tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate),
@@ -191,7 +248,7 @@ private fun AppRoot(
             animationSpec = tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate),
             initialOffsetY = { it / 22 },
         )
-    val exit = fadeOut(tween(Motion.SCREEN_EXIT_MS, easing = Motion.EmphasizedAccelerate)) +
+    val exit = if (settings.reduceMotion) ExitTransition.None else fadeOut(tween(Motion.SCREEN_EXIT_MS, easing = Motion.EmphasizedAccelerate)) +
         scaleOut(
             targetScale = 1.03f,
             animationSpec = tween(Motion.SCREEN_EXIT_MS, easing = Motion.EmphasizedAccelerate),
@@ -248,6 +305,11 @@ private fun AppRoot(
                     )
                 }
 
+                val update by viewModel.update.collectAsStateWithLifecycle()
+                if (update.ask && conflict == null && settings.loaded && settings.onboardingDone) {
+                    UpdateDialog(update, updateActions)
+                }
+
                 if (settings.loaded && !settings.onboardingDone) {
                     OnboardingOverlay(
                         discordInstalled = discordInstalled,
@@ -281,6 +343,7 @@ private fun AppRoot(
                             }
                         },
                         onRequestTile = onRequestTile,
+                        onPause = onPause,
                     )
                 }
                 composable(Dest.Social.route) {
@@ -310,6 +373,7 @@ private fun AppRoot(
                     SettingsScreen(
                         viewModel,
                         onRequestTile = onRequestTile,
+                        onOpenHelp = { navController.navigate(HelpRoute) { launchSingleTop = true } },
                         onOpenSocial = { navController.navigate(SocialRoute) { launchSingleTop = true } },
                         onOpenExit = {
                             navController.navigate(Dest.Social.route) {
@@ -334,6 +398,9 @@ private fun AppRoot(
                         onOpenDiagnostics = { navController.navigate(SocialDiagnosticsRoute) { launchSingleTop = true } },
                         onConnect = onConnect,
                     )
+                }
+                composable(HelpRoute) {
+                    HelpScreen(viewModel, onBack = { if (!navController.popBackStack()) openTab(Dest.Settings.route) })
                 }
                 composable(SocialAdvancedRoute) {
                     SocialAdvancedScreen(

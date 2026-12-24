@@ -109,6 +109,43 @@ pub fn is_http(b: &[u8]) -> bool {
     b.len() >= 16 && METHODS.iter().any(|m| b.starts_with(m))
 }
 
+/// İstemcinin ilk iletisi (ClientHello ya da HTTP başlığı) henüz tamamlanmadı mı?
+///
+/// Chrome'un ClientHello'su (kuantum sonrası anahtar yüzünden ~1,8 KB) tek pakete
+/// sığmaz ve iki parça gelir; yöntem yalnız ilk parçaya uygulanırsa alan adı ikinci
+/// parçada açıkta kalabilir. `limit`e sığmayacak ileti beklenmez.
+pub fn is_partial(b: &[u8], limit: usize) -> bool {
+    if b.first() != Some(&0x16) {
+        return is_http(b) && parse_http(b).is_none() && !b.windows(4).any(|w| w == b"\r\n\r\n");
+    }
+    if b.len() < 9 {
+        return b.get(1).is_none_or(|&v| v == 3) && b.get(5).is_none_or(|&t| t == 1);
+    }
+    if !is_tls_chello(b) {
+        return false;
+    }
+    // El sıkışma iletisi (ilk 4 baytı tür + uzunluk) birden çok TLS kaydına yayılabilir.
+    let (mut at, mut body, mut head) = (0, 0, Vec::<u8>::with_capacity(4));
+    loop {
+        let Some(size) = be16(b, at + 3) else { return at + 5 <= limit };
+        if b[at] != 0x16 {
+            return false;
+        }
+        let start = at + 5;
+        at = start + size;
+        body += size;
+        if at > b.len() {
+            return at <= limit;
+        }
+        head.extend(b[start..at].iter().take(4 - head.len()));
+        if let [_, x, y, z] = head[..] {
+            if body >= 4 + ((x as usize) << 16 | (y as usize) << 8 | z as usize) {
+                return false;
+            }
+        }
+    }
+}
+
 /// HTTP isteğindeki Host değerinin (port hariç) yeri.
 pub fn parse_http(b: &[u8]) -> Option<Range<usize>> {
     if !is_http(b) {
@@ -288,6 +325,29 @@ mod tests {
     }
 
     #[test]
+    fn waits_for_the_whole_first_message() {
+        let full = TLS_DATA.len();
+        for n in 1..full {
+            assert!(is_partial(&TLS_DATA[..n], 16_384), "{n}");
+        }
+        assert!(!is_partial(TLS_DATA, 16_384));
+        assert!(!is_partial(&TLS_DATA[..100], 200), "sığmayacak ileti beklenmez");
+        // Aynı ClientHello üç kayda bölünmüş.
+        let mut b = TLS_DATA.to_vec();
+        assert!(split_tls_record(&mut b, 0, 2) && split_tls_record(&mut b, 7, 200));
+        for n in 1..b.len() {
+            assert!(is_partial(&b[..n], 16_384), "{n}");
+        }
+        assert!(!is_partial(&b, 16_384));
+        // Beklenmeyecekler: başka protokoller, uygulama verisi, tamamlanmış HTTP.
+        for other in [&b"SSH-2.0-OpenSSH_9.6\r\n"[..], &[0x17, 3, 3, 0, 9], &[0x16, 9], b"GET / HTTP/1.0\r\nA: b\r\n\r\n"] {
+            assert!(!is_partial(other, 16_384), "{other:?}");
+        }
+        let http = b"GET /uzun HTTP/1.1\r\nCookie: x\r\nHost: a.com\r\n";
+        assert!(is_partial(&http[..30], 16_384) && !is_partial(http, 16_384));
+    }
+
+    #[test]
     fn redirect_detection() {
         let req = b"GET / HTTP/1.1\r\nHost: www.example.com\r\n\r\n";
         let resp = |loc: &str| format!("HTTP/1.1 302 Found\r\nLocation: {loc}\r\n\r\n").into_bytes();
@@ -319,6 +379,7 @@ mod tests {
                 }
             }
             parse_tls(&b);
+            is_partial(&b, 16_384);
             is_http_redirect(&b, http);
             is_http_redirect(http, &b);
             neq_tls_sid(TLS_DATA, &b);

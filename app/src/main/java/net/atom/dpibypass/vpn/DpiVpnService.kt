@@ -40,10 +40,13 @@ import net.atom.dpibypass.engine.ByeDpiProxy
 import net.atom.dpibypass.engine.EngineOwnership
 import net.atom.dpibypass.engine.TProxyService
 import net.atom.dpibypass.isp.IspDetector
+import net.atom.dpibypass.isp.Transport
+import net.atom.dpibypass.isp.networkChanges
 import net.atom.dpibypass.strategy.Strategy
 import net.atom.dpibypass.strategy.StrategyPool
 import net.atom.dpibypass.strategy.StrategyScore
 import net.atom.dpibypass.strategy.StrategyTester
+import net.atom.dpibypass.update.UpdateCenter
 import net.atom.dpibypass.util.NotificationUtils
 import net.atom.dpibypass.util.shellSplit
 import java.io.File
@@ -87,6 +90,9 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     // bırakabiliyordu.
     private val lifecycleMutex = Mutex()
     private var startJob: Job? = null
+    private var pauseJob: Job? = null
+    private var networkJob: Job? = null
+    private var updateJob: Job? = null
     /** Son alınan komutun kimliği; durdurma yalnızca kendisinden yeni komut yoksa servisi kapatır. */
     @Volatile private var lastStartId = 0
     private var inForeground = false
@@ -96,6 +102,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     private var currentArgs: Array<String> = emptyArray()
     private var currentBaseArgs: Array<String> = emptyArray()
     private var currentVodafoneMode = false
+    private var currentLowLatency = false
     private var appliedConfig: TunnelConfig? = null
     private var currentProfile: ActiveProfile? = null
     private var currentDohUrl: String = DohProvider.Cloudflare.url
@@ -119,6 +126,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     private var committedPreviousProfile: ActiveProfile? = null
     /** Otomatik kipte bu bağlantının ağ anahtarı (taşıyıcı + ISS); manuel kipte null. */
     private var currentNetworkKey: String? = null
+    private var currentNetworkId: Long? = null
     private var engineToken: Long? = null
 
     override fun onCreate() {
@@ -135,6 +143,8 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             // SERVICE_INTERFACE: sistem "Her zaman açık VPN" için servisi kendisi başlatır.
             ACTION_START, VpnService.SERVICE_INTERFACE -> requestStart()
             ACTION_STOP -> requestStop(startId)
+            ACTION_PAUSE -> requestPause()
+            ACTION_RECONNECT -> requestReconnect()
             // START_STICKY: süreç bağlıyken öldü, sistem servisi yeniden kurdu.
             // İzin hâlâ varsa bağlantı geri getirilir; yoksa servis kapanır.
             null -> if (VpnService.prepare(this) == null) requestStart() else requestStop(startId)
@@ -168,6 +178,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         }
         engineToken?.let { EngineOwnership.release(it) }
         engineToken = null
+        VpnState.updatePaused(0L)
         super.onDestroy()
     }
 
@@ -179,6 +190,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     // ---- yaşam döngüsü ----
 
     private fun requestStart() {
+        clearPause()
         if (startJob?.isActive == true) {
             Log.i(TAG, "Bağlanma zaten sürüyor")
             return
@@ -192,11 +204,57 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         // ("did not then call Service.startForeground"). Servis zaten çalışmıyor
         // olsa bile (ör. bildirimden/kısayoldan "Kes") bu sözleşme yerine getirilir.
         ensureForeground()
+        clearPause()
         val pending = startJob
         lifecycleScope.launch {
             // Süren bir bağlanma önce iptal edilir; yarım kurulum stop ile temizlenir.
             pending?.cancelAndJoin()
             lifecycleMutex.withLock { stop(stopId = stopId) }
+        }
+    }
+
+    /**
+     * Tüneli kısa süre kapatır, sonra kendisi bağlanır: VPN açıkken çalışmayan
+     * uygulamalar (bankalar gibi) için. Servis ön planda kalır; süre bitmeden
+     * bildirimden "Bağlan" ya da "Kes" denebilir.
+     */
+    private fun requestPause() {
+        ensureForeground()
+        clearPause()
+        val pending = startJob
+        val until = System.currentTimeMillis() + PAUSE_MINUTES * 60_000L
+        pauseJob = lifecycleScope.launch {
+            pending?.cancelAndJoin()
+            lifecycleMutex.withLock {
+                stop(keepService = true)
+                connectedSince = 0L
+                VpnState.updatePaused(until)
+                goForeground(getString(R.string.status_paused, PAUSE_MINUTES), connected = false)
+            }
+            // Telefon uyurken bekleme sayacı durur; duvar saatine bakılır ki süre uzamasın.
+            while (System.currentTimeMillis() < until) delay((until - System.currentTimeMillis()).coerceIn(1L, 15_000L))
+            pauseJob = null
+            requestStart()
+        }
+    }
+
+    private fun clearPause() {
+        pauseJob?.cancel()
+        pauseJob = null
+        VpnState.updatePaused(0L)
+    }
+
+    /** Yöntemi baştan seçerek yeniden bağlanır. */
+    private fun requestReconnect() {
+        ensureForeground()
+        clearPause()
+        val pending = startJob
+        startJob = lifecycleScope.launch {
+            pending?.cancelAndJoin()
+            lifecycleMutex.withLock {
+                stop(keepService = true)
+                start()
+            }
         }
     }
 
@@ -237,7 +295,8 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             )
             currentBaseArgs = plan.strategy.toArgv(PROXY_PORT)
             currentVodafoneMode = settings.vodafoneUnlimitedMode
-            currentArgs = VodafoneModePolicy.proxyArgs(currentBaseArgs, currentVodafoneMode)
+            currentLowLatency = settings.lowLatency
+            currentArgs = engineArgs(currentBaseArgs)
 
             mutex.withLock {
                 VpnState.update(ConnectionState.Connecting)
@@ -258,6 +317,8 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             )
             startWatchdog()
             startSettingsWatcher()
+            startNetworkWatcher()
+            startUpdateWatcher()
             Log.i(TAG, "Bağlandı: ${currentProfile?.shortLabel()} · DNS=${dnsPlan?.servers}")
         } catch (e: CancellationException) {
             // Kullanıcı bağlanma sürerken "Kes" dedi; temizliği requestStop yapar.
@@ -275,11 +336,15 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     }
 
     /** Çağıran [lifecycleMutex]'i tutmalıdır (bkz. [requestStop], [stopFromWatcher]). */
-    private suspend fun stop(keepFailure: Boolean = false, stopId: Int = lastStartId) {
+    private suspend fun stop(keepFailure: Boolean = false, stopId: Int = lastStartId, keepService: Boolean = false) {
         Log.i(TAG, "Durduruluyor")
         SocialAccessRuntime.vpnStopped()
         watchdogJob?.cancel()
         watchdogJob = null
+        networkJob?.cancel()
+        networkJob = null
+        updateJob?.cancel()
+        updateJob = null
         settingsJob?.cancel()
         settingsJob = null
         mutex.withLock {
@@ -302,7 +367,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         engineToken = null
         // Durdurma kuyruğa girdikten sonra yeni bir "Bağlan" geldiyse servis
         // kapatılmaz; o komut sıradaki iş olarak çalışacak.
-        if (stopId == lastStartId) {
+        if (stopId == lastStartId && !keepService) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             inForeground = false
             stopSelf(stopId)
@@ -373,6 +438,82 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         }
     }
 
+    /**
+     * Wi-Fi'dan mobil veriye (ya da tersine) geçildiğinde sağlayıcı ve DPI da değişir.
+     * Eskiden evde seçilen yöntem sokakta da kalıyor, "bağlı ama açılmıyor" oluyordu.
+     * O ağda daha önce kazanan yöntem hatırlanıyorsa yalnız motor değişir; ilk kez
+     * görülen ağda baştan taranır. Elle seçimde ve onaylı Sosyal Erişim planında dokunulmaz.
+     */
+    private fun startNetworkWatcher() {
+        networkJob?.cancel()
+        if (currentNetworkKey == null) return
+        networkJob = lifecycleScope.launch {
+            networkChanges(applicationContext).collectLatest {
+                delay(NETWORK_SETTLE_MS)
+                val detector = IspDetector(applicationContext)
+                val id = detector.activeNetworkId()
+                if (id == null || id == currentNetworkId) return@collectLatest
+                val transport = detector.activeTransport()
+                if (transport == Transport.Unknown) return@collectLatest
+                // Yeni ağda ilk sorgu cevapsız kalabilir; öğrenilemezse yanlış karar vermektense beklenir.
+                var isp = detector.bestGuess()
+                repeat(3) {
+                    if (isp == null) {
+                        delay(NETWORK_SETTLE_MS)
+                        isp = detector.bestGuess()
+                    }
+                }
+                val provider = isp ?: return@collectLatest
+                val key = IspDetector.networkKey(transport, provider)
+                currentNetworkId = id
+                if (key == currentNetworkKey || alphaOperation != null || committedOperation != null) return@collectLatest
+                val known = StrategyPool.byId(runCatching { settingsRepo.networkProfile(key) }.getOrNull()?.strategyId)
+                Log.i(TAG, "Ağ değişti: $currentNetworkKey → $key (${known?.id ?: "yeni ağ"})")
+                if (known == null) {
+                    requestReconnect()
+                    return@collectLatest
+                }
+                val switched = runCatching { withContext(NonCancellable) { switchStrategy(known, key, provider.displayName) } }
+                switched.onFailure {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "Motor değiştirilemedi, yeniden bağlanılıyor: ${it.message}")
+                    requestReconnect()
+                }
+            }
+        }
+    }
+
+    private suspend fun switchStrategy(strategy: Strategy, networkKey: String, ispName: String) {
+        mutex.withLock {
+            if (stopping || VpnState.state.value != ConnectionState.Connected) return
+            currentNetworkKey = networkKey
+            currentProfile = ActiveProfile(strategy.id, strategy.name, ispName, null)
+            currentBaseArgs = strategy.toArgv(PROXY_PORT)
+            val args = engineArgs(currentBaseArgs)
+            if (!args.contentEquals(currentArgs)) {
+                stopProxy()
+                currentArgs = args
+                startProxy(args)
+            }
+            VpnState.update(ConnectionState.Connected, currentProfile)
+        }
+        goForeground(getString(R.string.notification_connected, currentProfile!!.shortLabel()), connected = true)
+    }
+
+    /** Uygulamayı hiç açmayıp yalnız kısayolu kullananlar da yeni sürümden haberdar olsun. */
+    private fun startUpdateWatcher() {
+        updateJob?.cancel()
+        updateJob = lifecycleScope.launch {
+            delay(UPDATE_FIRST_CHECK_MS)
+            while (isActive) {
+                if (settingsRepo.settings.first().updateCheck) {
+                    runCatching { UpdateCenter.get(applicationContext).checkAndNotify() }
+                }
+                delay(UpdateCenter.CHECK_INTERVAL_MS)
+            }
+        }
+    }
+
     private suspend fun reconfigureTunnel() {
         if (VpnState.state.value != ConnectionState.Connected) return
         // Süren geçici Sosyal Erişim denemesi geri alınır; onaylı plan motorun
@@ -392,7 +533,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         mutex.withLock {
             if (stopping) return
             try {
-                val modeChanged = currentVodafoneMode != settings.vodafoneUnlimitedMode
+                val modeChanged = currentVodafoneMode != settings.vodafoneUnlimitedMode || currentLowLatency != settings.lowLatency
                 VpnState.updateVodafoneMode(false)
                 stopTun2Socks()
                 // Native tarafın kapanmayı bitirmesi için kısa bir nefes: aynı
@@ -401,10 +542,11 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
                 if (modeChanged) {
                     stopProxy()
                     currentVodafoneMode = settings.vodafoneUnlimitedMode
+                    currentLowLatency = settings.lowLatency
                     // Taban (onaylı plan dahil) korunur; yalnız Vodafone ekleri değişir.
                     // Geri alınamamış bir deneme kaldıysa artık geçersizdir.
                     alphaOperation = null; alphaPreviousArgs = null; alphaInstalledArgs = null; alphaStrategyId = null
-                    currentArgs = VodafoneModePolicy.proxyArgs(currentBaseArgs, currentVodafoneMode)
+                    currentArgs = engineArgs(currentBaseArgs)
                     startProxy(currentArgs)
                 }
                 syncVpnBridge(settings)
@@ -469,6 +611,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         // 3) Otomatik
         VpnState.update(ConnectionState.Testing)
         val detector = IspDetector(applicationContext)
+        currentNetworkId = detector.activeNetworkId()
         val transport = detector.activeTransport()
         // O an GERÇEKTEN bağlı olunan ağa göre: Wi-Fi'daysak SIM'e değil, dış
         // IP'nin ASN'sine bakılır (bkz. IspDetector). TEK KEZ sorulur; eskiden
@@ -533,6 +676,10 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             .filter { it.isNotBlank() }
 
     // ---- ByeDPI proxy ----
+
+    /** Stratejinin üstüne, kullanıcının açtığı motor kipleri. */
+    private fun engineArgs(base: Array<String>): Array<String> =
+        VodafoneModePolicy.proxyArgs(base, currentVodafoneMode).let { if (currentLowLatency) it + "--low-latency" else it }
 
     private fun startProxy(args: Array<String>) {
         if (proxyJob != null) throw IllegalStateException("Proxy zaten çalışıyor")
@@ -824,7 +971,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             if (alphaOperation == operationId) return
             check(alphaOperation == null) { "Existing Alpha owner" }
             val strategy = checkNotNull(StrategyPool.byId(strategyId))
-            val args = VodafoneModePolicy.proxyArgs(strategy.toArgv(PROXY_PORT), currentVodafoneMode)
+            val args = engineArgs(strategy.toArgv(PROXY_PORT))
             if (args.contentEquals(currentArgs)) throw IneligibleCandidate("NO_OP_EFFECT")
             val record = checkNotNull(SocialAccessRuntime.adapter.journal.read())
             check(record.optString("operationId") == operationId)
@@ -880,10 +1027,10 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         if (committedOperation == null) return@withLock true
         if (committedOperation != operationId || alphaOperation != null) return@withLock false
         val previousBase = committedPreviousBase ?: return@withLock false
-        if (!currentArgs.contentEquals(VodafoneModePolicy.proxyArgs(currentBaseArgs, currentVodafoneMode))) return@withLock false
+        if (!currentArgs.contentEquals(engineArgs(currentBaseArgs))) return@withLock false
         stopProxy()
         currentBaseArgs = previousBase
-        currentArgs = VodafoneModePolicy.proxyArgs(currentBaseArgs, currentVodafoneMode)
+        currentArgs = engineArgs(currentBaseArgs)
         startProxy(currentArgs)
         val restored = waitForAlphaProxy()
         if (restored) {
@@ -934,6 +1081,13 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         private const val TAG = "DpiVpnService"
         const val ACTION_START = "net.atom.dpibypass.START"
         const val ACTION_STOP = "net.atom.dpibypass.STOP"
+        const val ACTION_PAUSE = "net.atom.dpibypass.PAUSE"
+        const val ACTION_RECONNECT = "net.atom.dpibypass.RECONNECT"
+        const val PAUSE_MINUTES = 5
+
+        /** Ağ geçişinde bağlantı bir an iki ağ arasında gider gelir. */
+        private const val NETWORK_SETTLE_MS = 2_500L
+        private const val UPDATE_FIRST_CHECK_MS = 30_000L
         const val PROXY_PORT = 1080
         const val ROUTER_PORT = 1081
         private const val DEFAULT_DNS = "1.1.1.1"

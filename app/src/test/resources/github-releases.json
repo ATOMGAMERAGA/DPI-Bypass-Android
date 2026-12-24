@@ -1,0 +1,114 @@
+[
+ {
+  "tag_name": "v2.7.0",
+  "draft": false,
+  "prerelease": false,
+  "body": "## What's Changed\n* DPI motoru Rust'ta, sıvı cam dock ve arayüz düzeltmeleri by @ATOMGAMERAGA in https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/pull/25\n* Derleme: Maven Central istek sınırına takılınca düşme by @ATOMGAMERAGA in https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/pull/26\n\n\n**Full Changelog**: https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/compare/v2.6.0...v2.7.0",
+  "assets": [
+   {
+    "name": "DPIBypass-2.7.0.apk",
+    "size": 24396277,
+    "digest": "sha256:362dd502a11c040557acff1d92dc5b432093f7d8e4d26e79063740a53b7cd91d",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.7.0/DPIBypass-2.7.0.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.6.0",
+  "draft": false,
+  "prerelease": false,
+  "body": "Sosyal Erişim Engeli Aşma Özelliği Geldi.",
+  "assets": [
+   {
+    "name": "DPIBypass-2.6.0.apk",
+    "size": 23233031,
+    "digest": "sha256:e1bee18189fd03ce3270e42aa8d133ed10cadec198f0e6efd2ff8000b9c3c4a2",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.6.0/DPIBypass-2.6.0.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.5.0",
+  "draft": false,
+  "prerelease": false,
+  "body": "Yenilikler: Sosyal Erişim ile e-Devlet doğrulaması olmadan erişim (kendi yurt dışı sunucun üzerinden), adım adım bağlantı sorunu rehberi (Alpha), oyun kopmalarına karşı iyileştirmeler. Düzeltmeler: bağlantı keserken/strateji değişirken olan çökme, arayüz donması, bildirimden \"Kes\" çökmesi, takılan strateji testi; çift \"Bağlan\" artık tüneli bozmuyor; \"Her zaman açık VPN\" destekleniyor. Performans: arayüz çok daha az GPU kullanıyor (daha az kasma ve ısınma), bağlantı ve iş parçacığı sızıntıları giderildi.",
+  "assets": [
+   {
+    "name": "DPIBypass-2.5.0.apk",
+    "size": 4360721,
+    "digest": "sha256:c0ccee315c6ceabb507a44f39df77c711ae1d2ba03a37b117bc1540bfb65fc89",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.5.0/DPIBypass-2.5.0.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.4.1",
+  "draft": false,
+  "prerelease": false,
+  "body": "Birkaç bugfix yapıldı.",
+  "assets": [
+   {
+    "name": "DPIBypass-2.4.1.apk",
+    "size": 4245752,
+    "digest": "sha256:0d4119f7d9bbd3d5e8129f8b6815d7f87d2273a7feba28896fa16472e0cf82fb",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.4.1/DPIBypass-2.4.1.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.4.0",
+  "draft": false,
+  "prerelease": false,
+  "body": "Yeni stabilite güncellemeleri.",
+  "assets": [
+   {
+    "name": "DPIBypass-2.4.0.apk",
+    "size": 4196060,
+    "digest": "sha256:63ae7421a9b86b3a844b9ab9467a1d9be2615e8d14c733c5ab134b44f57978eb",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.4.0/DPIBypass-2.4.0.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.3.1",
+  "draft": false,
+  "prerelease": true,
+  "body": "## What's Changed\n* Add opt-in social access alpha with owned VPN trials by @ATOMGAMERAGA in https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/pull/14\n\n\n**Full Changelog**: https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/compare/v2.3.0...v2.3.1",
+  "assets": [
+   {
+    "name": "DPIBypass-2.3.1.apk",
+    "size": 4179679,
+    "digest": "sha256:ec2380a423a32689ddd88cbaa3f468ddeb16a56666b187e4cadb6b2eb514c0c2",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.3.1/DPIBypass-2.3.1.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.3.0",
+  "draft": false,
+  "prerelease": false,
+  "body": "**Full Changelog**: https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/compare/v2.2.0...v2.3.0",
+  "assets": [
+   {
+    "name": "DPIBypass-2.3.0.apk",
+    "size": 4075605,
+    "digest": "sha256:91f02e6d72ba83b7e31c5865e62b7a7ee98f76c868b2a2b09e1cf151adb88465",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.3.0/DPIBypass-2.3.0.apk"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2.2.0",
+  "draft": false,
+  "prerelease": false,
+  "body": null,
+  "assets": [
+   {
+    "name": "DPIBypass-2.2.0.apk",
+    "size": 4075594,
+    "digest": "sha256:1bdcbb5f1770497e54d3a23816a5d604db7c9e6a7927f76c8a44bff4826e6281",
+    "browser_download_url": "https://github.com/ATOMGAMERAGA/DPI-Bypass-Android/releases/download/v2.2.0/DPIBypass-2.2.0.apk"
+   }
+  ]
+ }
+]

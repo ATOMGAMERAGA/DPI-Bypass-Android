@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import net.atom.dpibypass.ui.theme.LocalIsDarkTheme
 import net.atom.dpibypass.ui.theme.Motion
 import net.atom.dpibypass.ui.theme.NumericMedium
 import java.util.Locale
@@ -79,18 +80,19 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
     // Cam rengi: nötr yüzeyden aksana doğru karıştırılır. Ton değişimi (ör. bir
     // preset seçilince) renk yayıyla akar — kart "birden" renk değiştirmez.
     val targetTint = when (tone) {
-        CardTone.Plain -> scheme.surface
+        CardTone.Plain -> scheme.surfaceBright
         CardTone.Raised -> scheme.surfaceContainerHigh
-        CardTone.Accent -> lerp(scheme.surface, scheme.primary, 0.30f)
-        CardTone.Danger -> lerp(scheme.surface, scheme.error, 0.26f)
+        CardTone.Accent -> lerp(scheme.surfaceBright, scheme.primary, if (dark) 0.20f else 0.30f)
+        CardTone.Danger -> lerp(scheme.surfaceBright, scheme.error, if (dark) 0.18f else 0.26f)
     }
     val targetBorder = when (tone) {
         CardTone.Accent -> scheme.primary.copy(alpha = 0.52f)
         CardTone.Danger -> scheme.error.copy(alpha = 0.46f)
-        else -> scheme.onSurface.copy(alpha = 0.14f)
+        else -> scheme.onSurface.copy(alpha = if (dark) 0.09f else 0.14f)
     }
     val tint by animateColorAsState(targetTint, Motion.effectsDefault(), label = "cardTint")
     val border by animateColorAsState(targetBorder, Motion.effectsDefault(), label = "cardBorder")
@@ -99,6 +101,7 @@ fun AppCard(
 
     Column(
         modifier = modifier
+            .queuedEntrance()
             .then(if (onClick != null) Modifier.pressScale(interaction) else Modifier)
             .glass(
                 shape = shape,
@@ -130,6 +133,7 @@ fun SectionHeader(
 ) {
     Row(
         modifier = modifier
+            .queuedEntrance()
             .fillMaxWidth()
             .padding(start = 6.dp, end = 6.dp, top = 22.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

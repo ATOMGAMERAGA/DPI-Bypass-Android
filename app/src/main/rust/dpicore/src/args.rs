@@ -87,6 +87,8 @@ pub struct Params {
     pub bind: IpAddr,
     pub listen: SocketAddr,
     pub protect_path: Option<String>,
+    /// Büyük aktarımlar sıra oluşturmasın (bkz. `pace`). byedpi'da yoktur.
+    pub low_latency: bool,
     pub fake_tls: Vec<u8>,
 }
 
@@ -109,6 +111,7 @@ impl Default for Params {
             bind: IpAddr::V6(Ipv6Addr::UNSPECIFIED),
             listen: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 1080),
             protect_path: None,
+            low_latency: false,
             fake_tls: packets::TLS_DATA.to_vec(),
         }
     }
@@ -141,6 +144,7 @@ const OPTIONS: &[(&str, Arg, u8)] = &[
     ("udp-fake", Arg::Required, b'a'), ("def-ttl", Arg::Required, b'g'),
     ("delay", Arg::Required, b'w'),    ("not-wait-send", Arg::No, b'W'),
     ("drop-sack", Arg::No, b'Y'),      ("protect-path", Arg::Required, b'P'),
+    ("low-latency", Arg::No, b'L'),
 ];
 
 /// getopt_long: argümanları (seçenek, değer) çiftlerine çevirir.
@@ -376,6 +380,7 @@ fn apply(p: &mut Params, opt: u8, value: Option<&str>) -> Option<()> {
         b'Y' => g.drop_sack = true,
         b'w' => p.delay_ms = number(v, 0, 999)? as u64,
         b'W' => p.wait_send = false,
+        b'L' => p.low_latency = true,
         b'P' => p.protect_path = Some(v.to_string()),
         // Aynı grupta yinelenen -H / -k / -l: ilki geçerlidir.
         _ => {}

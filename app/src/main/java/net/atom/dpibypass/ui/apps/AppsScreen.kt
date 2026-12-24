@@ -73,6 +73,7 @@ import net.atom.dpibypass.ui.design.glass
 import net.atom.dpibypass.ui.design.GlassLevel
 import net.atom.dpibypass.ui.design.pressScale
 import net.atom.dpibypass.ui.design.rememberHaptics
+import net.atom.dpibypass.ui.theme.LocalIsDarkTheme
 import net.atom.dpibypass.ui.theme.Motion
 import net.atom.dpibypass.vpn.VpnTunnelConfig
 
@@ -336,7 +337,7 @@ internal fun AppRow(
     val interaction = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val tint by animateColorAsState(
-        targetValue = if (checked) lerp(scheme.surface, scheme.primary, 0.26f) else scheme.surface,
+        targetValue = if (checked) lerp(scheme.surfaceBright, scheme.primary, if (LocalIsDarkTheme.current) 0.20f else 0.26f) else scheme.surfaceBright,
         animationSpec = Motion.effectsDefault(),
         label = "appRowTint",
     )

@@ -73,6 +73,7 @@ import net.atom.dpibypass.ui.design.SegmentedControl
 import net.atom.dpibypass.ui.design.SelectionCheck
 import net.atom.dpibypass.ui.design.TagBadge
 import net.atom.dpibypass.ui.design.VSpace
+import net.atom.dpibypass.ui.design.rememberAnimationsEnabled
 import net.atom.dpibypass.ui.theme.LocalStateColors
 import net.atom.dpibypass.ui.theme.Motion
 import net.atom.dpibypass.ui.theme.NumericSmall
@@ -124,7 +125,7 @@ fun ModeScreen(viewModel: AppViewModel) {
                     title = "Otomatik seçim açık",
                     subtitle = "Bu ağda en son kazanan strateji hatırlanır: bağlanırken önce o denenir, " +
                         "çalışıyorsa bağlantı saniyesinde kurulur. Çalışmıyorsa (ya da profil eskiyse) " +
-                        "havuzun tamamı ölçülür ve çalışanlar arasından EN DÜŞÜK gecikmeli olan seçilir.",
+                        "havuzun tamamı ölçülür, en iyi üçü yeniden denenir ve en güvenilir, en hızlı olan seçilir.",
                     icon = Icons.Rounded.AutoAwesome,
                 )
             }
@@ -364,10 +365,11 @@ private fun LiveTestCard(
                     VSpace(16.dp)
                     // İlerleme çubuğu. Test sürerken çubuğun ucunda yumuşak bir
                     // nabız atar: sayı değişmese bile "çalışıyor" bilgisi akar.
+                    val animated = rememberAnimationsEnabled()
                     val pulse = rememberInfiniteTransition(label = "testPulse")
                         .animateFloat(
                             initialValue = 0.55f,
-                            targetValue = 1f,
+                            targetValue = if (animated) 1f else 0.55f,
                             animationSpec = infiniteRepeatable(
                                 tween(900, easing = LinearEasing),
                                 RepeatMode.Reverse,

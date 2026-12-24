@@ -8,10 +8,20 @@
     <string name="notification_connected">Bağlı · %1$s</string>
     <string name="action_connect">Bağlan</string>
     <string name="action_disconnect">Kes</string>
+    <string name="action_pause">%1$d dk duraklat</string>
+    <string name="action_stay_off">Kapalı kalsın</string>
+    <string name="shortcut_disconnect">Bağlantıyı kes</string>
+    <string name="shortcut_pause">Duraklat</string>
+    <string name="update_channel_name">Yeni sürümler</string>
+    <string name="update_available_title">Yeni sürüm hazır: %1$s</string>
+    <string name="update_available_text">Dokunup indirebilirsin.</string>
+    <string name="updated_title">%1$s sürümüne güncellendi</string>
+    <string name="updated_text">Açmak için dokun.</string>
 
     <!-- Durum -->
     <string name="status_connecting">Bağlanıyor…</string>
     <string name="status_connected">Bağlı</string>
+    <string name="status_paused">Duraklatıldı · %1$d dk sonra kendisi bağlanır</string>
     <string name="status_disconnected">Bağlı değil</string>
 
     <!-- Strateji -->

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 
 // ---------------------------------------------------------------------------
@@ -28,39 +29,42 @@ import androidx.compose.animation.core.spring
 
 object Motion {
 
+    /** "Hareketi azalt" açıkken yaylar yerine öğeler doğrudan yerine geçer. */
+    @Volatile var reduced: Boolean = false
+
     // ---- Uzamsal (konum / boyut / ölçek) ----
     /** Küçük öğeler: basma tepkisi, işaret kutusu, rozet. Neredeyse anında oturur. */
     fun <T> spatialFast(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.82f, stiffness = 900f)
+        if (reduced) snap() else spring(dampingRatio = 0.82f, stiffness = 900f)
 
     /** Varsayılan: sekme göstergesi, seçim, satır hareketi. */
     fun <T> spatialDefault(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.78f, stiffness = 420f)
+        if (reduced) snap() else spring(dampingRatio = 0.78f, stiffness = 420f)
 
     /** Büyük yüzeyler: kart açılması, dock boyu, ilerleme çubuğu. */
     fun <T> spatialSlow(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.86f, stiffness = 210f)
+        if (reduced) snap() else spring(dampingRatio = 0.86f, stiffness = 210f)
 
     /** Kahraman anları (bağlan/kes gibi) için belirgin yaylanma. */
     fun <T> bouncy(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.52f, stiffness = 440f)
+        if (reduced) snap() else spring(dampingRatio = 0.52f, stiffness = 440f)
 
     /**
      * Yer değiştiren seçim göstergesi. Taşma var ama sadece bir tık — dock'ta
      * gösterge hedefi geçip geri gelirken göz onu kolayca takip eder.
      */
     fun <T> indicator(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = 0.68f, stiffness = 520f)
+        if (reduced) snap() else spring(dampingRatio = 0.68f, stiffness = 520f)
 
     // ---- Efekt (renk / opaklık) — taşma yok ----
     fun <T> effectsFast(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 3000f)
+        if (reduced) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 3000f)
 
     fun <T> effectsDefault(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1400f)
+        if (reduced) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 1400f)
 
     fun <T> effectsSlow(): FiniteAnimationSpec<T> =
-        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f)
+        if (reduced) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f)
 
     // ---- Easing eğrileri (yay uygun olmayan yerler: giriş, ekran geçişi) ----
     /** Hızlı çık, yumuşak yerleş — One UI'ın karakteristik giriş eğrisi. */

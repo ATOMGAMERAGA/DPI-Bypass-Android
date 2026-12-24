@@ -36,6 +36,13 @@ object DeviceInfo {
         else -> "Hızlı Ayarlar"
     }
 
+    /** Aynı ad, yönelme hâlinde: "Hızlı Ayarlar'a", "Kontrol Merkezi'ne". */
+    fun toQuickPanel(name: String = quickPanelName()): String = name + when (name) {
+        "Hızlı Ayarlar" -> "'a"
+        "Kontrol Merkezi" -> "'ne"
+        else -> "'e"
+    }
+
     /**
      * Sistem navigasyon modu: 0 = 3 tuşlu (klasik navbar), 1 = 2 tuşlu,
      * 2 = tam ekran hareketler (gesture). Okunamazsa 3 tuşlu varsayılır.

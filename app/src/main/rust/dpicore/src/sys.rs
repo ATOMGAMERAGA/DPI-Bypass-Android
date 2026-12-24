@@ -210,6 +210,37 @@ pub fn resolve(host: &[u8], kind: c_int, ipv6: bool) -> Option<IpAddr> {
     }
 }
 
+/// `struct tcp_info`'nun kullanılan alanları; eski çekirdekte bulunmayanlar 0 kalır.
+#[derive(Default, Debug)]
+pub struct TcpInfo {
+    /// Mikrosaniye.
+    pub rtt: u32,
+    pub rcv_rtt: u32,
+    pub min_rtt: u32,
+    pub bytes_acked: u64,
+    pub bytes_received: u64,
+}
+
+pub fn tcp_info(fd: RawFd) -> Option<TcpInfo> {
+    let mut raw = [0u8; 256];
+    let mut len = raw.len() as socklen_t;
+    // SAFETY: çekirdek en fazla `len` bayt yazar.
+    cvt(unsafe { libc::getsockopt(fd, libc::IPPROTO_TCP, libc::TCP_INFO, raw.as_mut_ptr().cast(), &mut len) }).ok()?;
+    if raw[0] != 1 {
+        return None; // TCP_ESTABLISHED değil
+    }
+    // Yazılmayan kısım sıfırdır: eksik alan 0 okunur.
+    let u32_at = |i: usize| u32::from_ne_bytes([raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]);
+    let u64_at = |i: usize| u64::from_ne_bytes(raw[i..i + 8].try_into().unwrap_or_default());
+    Some(TcpInfo {
+        rtt: u32_at(68),
+        rcv_rtt: u32_at(92),
+        bytes_acked: u64_at(120),
+        bytes_received: u64_at(128),
+        min_rtt: u32_at(148),
+    })
+}
+
 /// Bağlantının gönderim durumu.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unsent {

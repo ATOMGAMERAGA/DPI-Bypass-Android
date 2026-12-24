@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import net.atom.dpibypass.util.DeviceInfo
 import net.atom.dpibypass.R
 import net.atom.dpibypass.ui.design.AppButton
 import net.atom.dpibypass.ui.design.ButtonTone
@@ -120,7 +121,7 @@ fun OnboardingOverlay(
                 OnboardingStep(
                     icon = Icons.Rounded.Bolt,
                     title = "$quickPanelName kısayolu",
-                    body = "$brandName cihazınızın $quickPanelName'ine (WiFi ve Bluetooth " +
+                    body = "$brandName cihazınızın ${DeviceInfo.toQuickPanel(quickPanelName)} (WiFi ve Bluetooth " +
                         "kutucuklarının olduğu yer) tek dokunuşla aç/kapat düğmesi ekleyelim mi? " +
                         "Uygulamayı açmadan bağlanabilirsiniz.",
                     primaryLabel = "Evet, ekle",

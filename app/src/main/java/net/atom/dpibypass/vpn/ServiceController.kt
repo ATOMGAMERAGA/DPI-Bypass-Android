@@ -10,17 +10,17 @@ import androidx.core.content.ContextCompat
  * garantisi tek yerde toplanır.
  */
 object ServiceController {
-    fun start(context: Context) {
-        val intent = Intent(context, DpiVpnService::class.java).apply {
-            action = DpiVpnService.ACTION_START
-        }
-        ContextCompat.startForegroundService(context, intent)
-    }
+    fun start(context: Context) = send(context, DpiVpnService.ACTION_START)
 
-    fun stop(context: Context) {
-        val intent = Intent(context, DpiVpnService::class.java).apply {
-            action = DpiVpnService.ACTION_STOP
-        }
-        ContextCompat.startForegroundService(context, intent)
+    fun stop(context: Context) = send(context, DpiVpnService.ACTION_STOP)
+
+    /** Kısa süre kapatır, süre bitince kendisi bağlanır. */
+    fun pause(context: Context) = send(context, DpiVpnService.ACTION_PAUSE)
+
+    /** Yöntemi yeniden seçerek bağlanır. */
+    fun reconnect(context: Context) = send(context, DpiVpnService.ACTION_RECONNECT)
+
+    private fun send(context: Context, action: String) {
+        ContextCompat.startForegroundService(context, Intent(context, DpiVpnService::class.java).setAction(action))
     }
 }

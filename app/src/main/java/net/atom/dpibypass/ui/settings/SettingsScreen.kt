@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Block
@@ -46,8 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -72,7 +77,10 @@ import net.atom.dpibypass.ui.design.SegmentedControl
 import net.atom.dpibypass.ui.design.StatTile
 import net.atom.dpibypass.ui.design.SwitchRow
 import net.atom.dpibypass.ui.design.VSpace
+import net.atom.dpibypass.ui.help.LowLatencyRow
+import net.atom.dpibypass.ui.help.requestBatteryExemption
 import net.atom.dpibypass.ui.social.SocialAccessEntry
+import net.atom.dpibypass.ui.update.UpdateBanner
 import net.atom.dpibypass.util.AppUsage
 import net.atom.dpibypass.util.DeviceInfo
 import net.atom.dpibypass.util.NotificationUtils
@@ -89,24 +97,46 @@ import net.atom.dpibypass.util.NotificationUtils
 // ---------------------------------------------------------------------------
 
 @Composable
-fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOpenSocial: () -> Unit = {}, onOpenExit: () -> Unit = {}) {
+fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOpenSocial: () -> Unit = {}, onOpenExit: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val activeDns by viewModel.activeDnsServers.collectAsStateWithLifecycle()
     val vodafoneActive by viewModel.vodafoneModeActive.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val update by viewModel.update.collectAsStateWithLifecycle()
+    var batteryLimited by remember { mutableStateOf(!AppUsage.isIgnoringBatteryOptimizations(context)) }
+    LifecycleResumeEffect(Unit) {
+        batteryLimited = !AppUsage.isIgnoringBatteryOptimizations(context)
+        onPauseOrDispose { }
+    }
     var dohPickerOpen by remember { mutableStateOf(false) }
 
     AppScreen(
         title = "Ayarlar",
         subtitle = "Bağlantı davranışı, görünüm ve cihaz kısayolları.",
     ) {
+        if (update.release != null) {
+            UpdateBanner(update, viewModel::showUpdate)
+            VSpace(12.dp)
+        }
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            ListRow(
+                title = "Bir sorun mu var?",
+                subtitle = "Denetle, yöntemi yeniden tara, hızını ölç.",
+                icon = Icons.Rounded.HealthAndSafety,
+                onClick = onOpenHelp,
+                trailing = {
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+            )
+        }
+        VSpace(12.dp)
         // Sosyal Erişim kendi sayfasında: burada yalnızca durumu özetleyen tek satır.
         SocialAccessEntry(viewModel, onOpen = onOpenSocial, onOpenExit = onOpenExit)
         // ---- Hızlı erişim ----
         SectionHeader("Hızlı erişim")
         AppCard(modifier = Modifier.fillMaxWidth()) {
             ListRow(
-                title = "${DeviceInfo.quickPanelName()}'e kısayol ekle",
+                title = "${DeviceInfo.toQuickPanel()} kısayol ekle",
                 subtitle = "WiFi/Bluetooth kutucuklarının olduğu yere tek dokunuşla aç/kapat " +
                     "düğmesi ekler; uygulamayı açmadan bağlanırsınız.",
                 icon = Icons.Rounded.Bolt,
@@ -162,6 +192,8 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                 checked = settings.autoConnectOnBoot,
                 onCheckedChange = viewModel::setAutoConnectOnBoot,
             )
+            RowDivider()
+            LowLatencyRow(settings.lowLatency, viewModel::setLowLatency)
             RowDivider()
             SwitchRow(
                 title = "Vodafone Sınırsız Modu",
@@ -271,48 +303,75 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                 checked = settings.haptics,
                 onCheckedChange = viewModel::setHaptics,
             )
+            RowDivider()
+            SwitchRow(
+                title = "Hareketi azalt",
+                subtitle = "Animasyonları kapatır; ekranlar anında açılır.",
+                icon = Icons.Rounded.Animation,
+                checked = settings.reduceMotion,
+                onCheckedChange = viewModel::setReduceMotion,
+            )
         }
 
-        // ---- Pil ----
-        SectionHeader("Pil")
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Rounded.BatteryChargingFull,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(12.dp))
+        // ---- Pil ---- (zaten muafsa gösterilecek bir şey yok)
+        if (batteryLimited) {
+            SectionHeader("Pil")
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Arka planda kesintisiz çalışsın",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    VSpace(8.dp)
                     Text(
-                        text = "Arka planda kesintisiz çalışsın",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = "Pil optimizasyonunu kapatın. Samsung cihazlarda ayrıca Ayarlar → Pil → " +
+                            "Arka plan kullanım limitleri'nden uygulamayı \"Sınırsız\" yapın.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    VSpace(14.dp)
+                    AppButton(
+                        text = "Pil optimizasyonunu kapat",
+                        onClick = { requestBatteryExemption(context) },
+                        tone = ButtonTone.Tonal,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                VSpace(8.dp)
-                Text(
-                    text = "Pil optimizasyonunu kapatın. Samsung cihazlarda ayrıca Ayarlar → Pil → " +
-                        "Arka plan kullanım limitleri'nden uygulamayı \"Sınırsız\" yapın.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                VSpace(14.dp)
-                AppButton(
-                    text = "Pil optimizasyonunu kapat",
-                    onClick = {
-                        val intent = Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                            .setData(Uri.parse("package:${context.packageName}"))
-                        try {
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                        }
-                    },
-                    tone = ButtonTone.Tonal,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
+        }
+
+        // ---- Güncelleme ----
+        SectionHeader("Güncelleme")
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            ListRow(
+                title = when {
+                    update.checking -> "Denetleniyor…"
+                    update.release != null -> "Yeni sürüm: ${update.release?.version}"
+                    update.upToDate -> "En yeni sürümü kullanıyorsun"
+                    else -> "Güncellemeleri denetle"
+                },
+                subtitle = update.error.takeIf { update.release == null } ?: "Sende ${BuildConfig.VERSION_NAME} var",
+                icon = Icons.Rounded.SystemUpdate,
+                onClick = { if (update.release != null) viewModel.showUpdate() else viewModel.checkUpdate() },
+                modifier = Modifier.testTag("update-check"),
+            )
+            RowDivider()
+            SwitchRow(
+                title = "Yeni sürümü kendiliğinden sor",
+                subtitle = "Uygulamayı açınca ve bağlıyken GitHub'a bakar. Kurulumu her zaman sen başlatırsın.",
+                icon = Icons.Rounded.Notifications,
+                checked = settings.updateCheck,
+                onCheckedChange = viewModel::setUpdateCheck,
+            )
         }
 
         // ---- Bilgi ----

@@ -4,10 +4,15 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.telephony.TelephonyManager
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -53,6 +58,10 @@ enum class Transport {
 class IspDetector(private val context: Context) {
 
     private val client: OkHttpClient get() = sharedClient
+
+    /** Sistemin şu anki ağı; Wi-Fi değişse bile farklı olur. Kendi uygulamamız tünelin dışındadır. */
+    fun activeNetworkId(): Long? =
+        context.getSystemService(ConnectivityManager::class.java)?.activeNetwork?.networkHandle
 
     /** O an internete çıkılan taşıyıcı. VPN aktifse alttaki gerçek ağa bakar. */
     fun activeTransport(): Transport {
@@ -162,3 +171,18 @@ class IspDetector(private val context: Context) {
         fun networkKey(transport: Transport, isp: Isp): String = "${transport.name}:${isp.name}"
     }
 }
+
+/** VPN dışındaki internet ağlarından biri geldiğinde ya da gittiğinde yayar. */
+fun networkChanges(context: Context): Flow<Unit> = callbackFlow {
+    val cm = context.getSystemService(ConnectivityManager::class.java)
+    val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { trySend(Unit) }
+        override fun onLost(network: Network) { trySend(Unit) }
+    }
+    val request = NetworkRequest.Builder()
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        .build()
+    cm.registerNetworkCallback(request, callback)
+    awaitClose { runCatching { cm.unregisterNetworkCallback(callback) } }
+}.conflate()

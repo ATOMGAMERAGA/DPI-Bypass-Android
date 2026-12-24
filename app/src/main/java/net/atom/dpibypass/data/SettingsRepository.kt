@@ -46,6 +46,12 @@ data class Settings(
     val vodafoneUnlimitedMode: Boolean = false,
     val theme: ThemePref = ThemePref.System,
     val haptics: Boolean = true,
+    /** "Hareketi azalt": süs animasyonları kapanır (sistem ayarından bağımsız). */
+    val reduceMotion: Boolean = false,
+    /** Büyük aktarımlar hattı doldurup ping'i yükseltmesin (motorda `--low-latency`). */
+    val lowLatency: Boolean = false,
+    /** Yeni sürüm kendiliğinden denetlensin. */
+    val updateCheck: Boolean = true,
     // Opt-in: UDP'yi (QUIC/HTTP-3 dahil) tünelde bırakma; varsayılan kapalı ki
     // DNS ve sesli görüşme çalışsın. Bkz. Bölüm 14.
     val disableQuic: Boolean = false,
@@ -165,6 +171,9 @@ class SettingsRepository(
         vodafoneUnlimitedMode = this[Keys.VODAFONE_UNLIMITED_MODE] ?: false,
         theme = ThemePref.fromName(this[Keys.THEME]),
         haptics = this[Keys.HAPTICS] ?: true,
+        reduceMotion = this[Keys.REDUCE_MOTION] ?: false,
+        lowLatency = this[Keys.LOW_LATENCY] ?: false,
+        updateCheck = this[Keys.UPDATE_CHECK] ?: true,
         // Varsayılan KAPALI: UDP tünelde kalır ki DNS ve Discord sesli sohbeti
         // (UDP/RTP ses akışı) çalışsın. Açılırsa UDP düşer ve sesli sohbet susar.
         disableQuic = this[Keys.DISABLE_QUIC] ?: false,
@@ -256,6 +265,9 @@ class SettingsRepository(
     suspend fun setVodafoneUnlimitedMode(v: Boolean) = put(Keys.VODAFONE_UNLIMITED_MODE, v)
     suspend fun setTheme(t: ThemePref) = put(Keys.THEME, t.name)
     suspend fun setHaptics(v: Boolean) = put(Keys.HAPTICS, v)
+    suspend fun setReduceMotion(v: Boolean) = put(Keys.REDUCE_MOTION, v)
+    suspend fun setLowLatency(v: Boolean) = put(Keys.LOW_LATENCY, v)
+    suspend fun setUpdateCheck(v: Boolean) = put(Keys.UPDATE_CHECK, v)
     suspend fun setDisableQuic(v: Boolean) = put(Keys.DISABLE_QUIC, v)
     suspend fun setExtraBlockedHosts(v: String) = put(Keys.EXTRA_BLOCKED_HOSTS, v)
     suspend fun setOnboardingDone(v: Boolean) = put(Keys.ONBOARDING_DONE, v)
@@ -326,6 +338,9 @@ class SettingsRepository(
         }
     }
 
+    /** Hatırlanan yöntemleri unutur: sonraki bağlanma hepsini yeniden ölçer. */
+    suspend fun forgetNetworkProfiles() = store.edit { it.remove(Keys.NETWORK_PROFILES) }
+
     private suspend fun put(key: Preferences.Key<String>, value: String) =
         store.edit { it[key] = value }
 
@@ -363,6 +378,9 @@ class SettingsRepository(
         val VODAFONE_UNLIMITED_MODE = booleanPreferencesKey("vodafone_unlimited_mode")
         val THEME = stringPreferencesKey("theme")
         val HAPTICS = booleanPreferencesKey("haptics")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val LOW_LATENCY = booleanPreferencesKey("low_latency")
+        val UPDATE_CHECK = booleanPreferencesKey("update_check")
         val DISABLE_QUIC = booleanPreferencesKey("disable_quic")
         val EXTRA_BLOCKED_HOSTS = stringPreferencesKey("extra_blocked_hosts")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")

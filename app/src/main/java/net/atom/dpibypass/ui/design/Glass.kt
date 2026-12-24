@@ -215,8 +215,10 @@ internal fun GlassLevel.blurRadius(): Dp = when (this) {
 // görünüyordu. Yeni değerler camı inceltir; okunabilirlik bulanıklığın kendisi
 // ve üstteki parlamayla korunur.
 internal fun GlassLevel.tintAlpha(dark: Boolean): Float = when (this) {
-    GlassLevel.Card -> if (dark) 0.50f else 0.68f
-    GlassLevel.Inset -> if (dark) 0.36f else 0.56f
+    // Koyu zeminde ince cam siyaha karışır: kart zeminden ayrılmaz, üstündeki parlama da
+    // onu lekeli gösterir. Işık yine hafifçe sızar ama kartın rengi her yerde aynıdır.
+    GlassLevel.Card -> if (dark) 0.90f else 0.68f
+    GlassLevel.Inset -> if (dark) 0.88f else 0.56f
     GlassLevel.Shell -> if (dark) 0.38f else 0.56f
     GlassLevel.Hero -> if (dark) 0.28f else 0.46f
 }
@@ -283,7 +285,7 @@ fun Modifier.glass(
     level: GlassLevel = GlassLevel.Card,
     backdrop: BackdropState? = LocalAmbientBackdrop.current,
     overlayBackdrop: BackdropState? = null,
-    tintColor: Color = MaterialTheme.colorScheme.surface,
+    tintColor: Color = if (level == GlassLevel.Card) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surface,
     borderColor: Color? = null,
     borderWidth: Dp = 1.dp,
     sheen: Boolean = true,
@@ -321,14 +323,21 @@ fun Modifier.glass(
 
     val onSurface = MaterialTheme.colorScheme.onSurface
     val stroke = borderColor ?: onSurface.copy(alpha = if (dark) 0.16f else 0.12f)
-    val borderBrush = remember(stroke) {
-        Brush.verticalGradient(listOf(stroke, stroke.copy(alpha = stroke.alpha * 0.28f)))
+    // Koyu temada içerik kartlarının kenarı ve parlaması boydan bağımsızdır: eskiden uzun
+    // kart gri, kısa kart siyah görünüyor, alt kenarlar kayboluyordu.
+    val solid = dark && (level == GlassLevel.Card || level == GlassLevel.Inset)
+    val borderBrush = remember(stroke, solid) {
+        Brush.verticalGradient(listOf(stroke, stroke.copy(alpha = stroke.alpha * if (solid) 0.7f else 0.28f)))
     }
     // Üst kenardaki ışık: camın kalınlığını hissettiren tek detay. Üç durak,
     // tek durağın verdiği "beyaz şerit" izlenimini kırar — parlama tepeden
     // başlar, hızla söner, gövdenin ortasında biter.
-    val sheenBrush = remember(dark) {
-        Brush.verticalGradient(
+    val sheenBrush = remember(dark, solid, density) {
+        if (solid) Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.035f),
+            1f to Color.Transparent,
+            endY = with(density) { 56.dp.toPx() },
+        ) else Brush.verticalGradient(
             0f to Color.White.copy(alpha = if (dark) 0.16f else 0.50f),
             0.32f to Color.White.copy(alpha = if (dark) 0.035f else 0.11f),
             1f to Color.Transparent,
@@ -511,7 +520,7 @@ fun GlassSurface(
     level: GlassLevel = GlassLevel.Shell,
     backdrop: BackdropState? = LocalAmbientBackdrop.current,
     overlayBackdrop: BackdropState? = null,
-    tintColor: Color = MaterialTheme.colorScheme.surface,
+    tintColor: Color = if (level == GlassLevel.Card) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surface,
     borderColor: Color? = null,
     borderWidth: Dp = 1.dp,
     sheen: Boolean = true,

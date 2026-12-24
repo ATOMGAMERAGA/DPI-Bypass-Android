@@ -15,6 +15,11 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Uygulama içi güncelleme: APK'yı Android'in paket yükleyicisine vermek için.
+         İkincisi, uygulamanın KENDİ güncellemesinde tekrar onay sorulmamasını sağlar (Android 12+). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- Split tunneling için yüklü uygulamaları listelemek gerekir. Anti-sansür
          VPN aracı olarak bu meşrudur; GitHub Releases ile dağıtılır. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -34,6 +39,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:theme="@style/Theme.DPIBypass.Starting">
             <intent-filter>
@@ -41,6 +47,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Simge kısayolları (Bağlan / Kes / Duraklat); dışa kapalı -->
+        <activity
+            android:name=".ui.ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- Ana tünel servisi (VpnService + foreground special use) -->
         <service
@@ -78,6 +92,15 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Güncellemenin sonucu ve yeni sürümün ilk açılışı -->
+        <receiver
+            android:name=".update.UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

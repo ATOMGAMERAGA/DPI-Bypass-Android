@@ -400,3 +400,83 @@ fn stops_with_live_connections_and_frees_the_port() {
     }
     assert!(TcpStream::connect(addr).is_err());
 }
+
+/// Chrome'unki gibi iki pakete taşan ClientHello: alan adı ikinci parçada.
+fn big_hello(sni_at_end: bool) -> (Vec<u8>, &'static [u8]) {
+    const HOST: &[u8] = b"engelli.example.com";
+    let sni = [&[0, 0, 0, 24, 0, 22, 0, 0, 19][..], HOST].concat();
+    let key = [&[0, 51, 0x04, 0xb0][..], &[7; 1200]].concat();
+    let ext = if sni_at_end { [key, sni].concat() } else { [sni, key].concat() };
+    let mut body = [&[3, 3][..], &[9; 32], &[32], &[8; 32], &[0, 2, 0x13, 1, 1, 0]].concat();
+    body.extend((ext.len() as u16).to_be_bytes());
+    body.extend(ext);
+    let mut b = vec![0x16, 3, 1];
+    b.extend((body.len() as u16 + 4).to_be_bytes());
+    b.extend([1, 0]);
+    b.extend((body.len() as u16).to_be_bytes());
+    b.extend(body);
+    (b, HOST)
+}
+
+fn contains(all: &[u8], part: &[u8]) -> bool {
+    all.windows(part.len()).any(|w| w == part)
+}
+
+#[test]
+fn hides_the_name_even_when_the_hello_arrives_in_pieces() {
+    let server = collect(Duration::from_millis(300));
+    for sni_at_end in [true, false] {
+        let (hello, host) = big_hello(sni_at_end);
+        let at = hello.windows(host.len()).position(|w| w == host).unwrap();
+        assert!(contains(&hello, host));
+        // Parça sınırı: alan adından önce, tam ortasında, sonrasında; ayrıca çok küçük parçalar.
+        for cuts in [&[at - 40][..], &[at + 6], &[at + host.len()], &[1, 4, 7, 60, at + 2]] {
+            let proxy = Proxy::start("--tlsrec 3+s");
+            let mut s = proxy.connect(server);
+            let mut from = 0;
+            for &to in cuts.iter().chain([&hello.len()]) {
+                s.write_all(&hello[from..to]).unwrap();
+                from = to;
+                sleep(Duration::from_millis(10));
+            }
+            let got = collected(&mut s);
+            assert!(!contains(&got, host), "alan adı açıkta: {sni_at_end} {cuts:?}");
+            assert_eq!(handshake(&got), handshake(&hello));
+        }
+    }
+}
+
+#[test]
+fn a_hello_that_never_completes_is_still_sent() {
+    let server = collect(Duration::from_millis(100));
+    let proxy = Proxy::start("--tlsrec 3+s");
+    let mut s = proxy.connect(server);
+    s.write_all(&TLS_DATA[..300]).unwrap();
+    assert_eq!(collected(&mut s).len() / 10, 30);
+}
+
+#[test]
+fn low_latency_mode_keeps_bulk_data_intact() {
+    let server = echo();
+    let proxy = Proxy::start("--low-latency -d1");
+    let mut s = proxy.connect(server);
+    let mut w = s.try_clone().unwrap();
+    let total = 24 << 20;
+    let writer = thread::spawn(move || {
+        let block: Vec<u8> = (0..65_521u32).map(|i| (i % 251) as u8).collect();
+        let mut left = total;
+        while left > 0 {
+            let n = left.min(block.len());
+            w.write_all(&block[..n]).unwrap();
+            left -= n;
+        }
+    });
+    let (mut got, mut b) = (0, vec![0; 1 << 16]);
+    while got < total {
+        let n = s.read(&mut b).unwrap();
+        assert!(n > 0);
+        assert!(b[..n].iter().enumerate().all(|(i, v)| *v == (((got + i) % 65_521) % 251) as u8));
+        got += n;
+    }
+    writer.join().unwrap();
+}

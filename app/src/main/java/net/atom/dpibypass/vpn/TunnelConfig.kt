@@ -23,6 +23,7 @@ data class TunnelConfig(
     val exit: ExitConfig? = null,
     /** VPN Tüneli (WireGuard) etkin ve geçerliyse yapılandırma + uygulamalar; değilse null. */
     val vpn: VpnTunnelConfig? = null,
+    val lowLatency: Boolean = false,
 ) {
     companion object {
         fun from(settings: Settings) = TunnelConfig(
@@ -34,6 +35,7 @@ data class TunnelConfig(
             settings.selectedApps,
             ExitConfig.from(settings),
             VpnTunnelConfig.from(settings),
+            settings.lowLatency,
         )
     }
 }

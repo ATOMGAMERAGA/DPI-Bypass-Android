@@ -39,6 +39,14 @@ object VpnState {
     private val _failureReason = MutableStateFlow<String?>(null)
     val failureReason: StateFlow<String?> = _failureReason.asStateFlow()
 
+    /** Kısa duraklatmanın biteceği an (epoch ms); duraklatma yoksa 0. */
+    private val _pausedUntil = MutableStateFlow(0L)
+    val pausedUntil: StateFlow<Long> = _pausedUntil.asStateFlow()
+
+    fun updatePaused(until: Long) {
+        _pausedUntil.value = until
+    }
+
     fun updateFailure(reason: String?) {
         _failureReason.value = reason
     }
