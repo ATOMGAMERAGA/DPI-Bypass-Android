@@ -53,6 +53,8 @@ import kotlinx.coroutines.delay
 import net.atom.dpibypass.R
 import net.atom.dpibypass.data.AppFilterMode
 import net.atom.dpibypass.data.ConnectionState
+import net.atom.dpibypass.data.Features
+import net.atom.dpibypass.data.Settings
 import net.atom.dpibypass.data.OperationMode
 import net.atom.dpibypass.ui.AppViewModel
 import net.atom.dpibypass.ui.design.AppButton
@@ -67,7 +69,11 @@ import net.atom.dpibypass.ui.design.ListRow
 import net.atom.dpibypass.social.Countries
 import net.atom.dpibypass.ui.social.ExitHeadline
 import net.atom.dpibypass.ui.social.ExitView
+import net.atom.dpibypass.ui.design.LocalCardGate
 import net.atom.dpibypass.ui.design.LocalChrome
+import net.atom.dpibypass.ui.design.rememberCardGate
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableLongStateOf
 import net.atom.dpibypass.ui.design.LocalTabletLayout
 import net.atom.dpibypass.ui.design.PublishScroll
 import net.atom.dpibypass.ui.design.RowDivider
@@ -138,17 +144,16 @@ fun HomeScreen(
     val haptics = rememberHaptics()
 
     // Canlı süre sayacı: yalnızca bağlıyken çalışır, saniyede bir tik atar.
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    // Yalnızca [Live] içinde okunur: her saniye bütün ekran değil, sayaçlar yenilenir.
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state, connectedSince, pausedUntil) {
         while ((state == ConnectionState.Connected && connectedSince > 0L) || pausedUntil > 0L) {
-            nowMs = System.currentTimeMillis()
+            now.longValue = System.currentTimeMillis()
             delay(1000)
         }
     }
-    val uptime = if (state == ConnectionState.Connected && connectedSince > 0L) {
-        formatUptime(nowMs - connectedSince)
-    } else {
-        null
+    val uptime = {
+        if (state == ConnectionState.Connected && connectedSince > 0L) formatUptime(now.longValue - connectedSince) else null
     }
 
     val paused = pausedUntil > 0L && state == ConnectionState.Disconnected
@@ -157,7 +162,9 @@ fun HomeScreen(
         settings.selectedApps == setOf(AppViewModel.DISCORD_PACKAGE)
     val accent = connectionColor(state)
 
+    val gate = rememberCardGate()
     AppScaffold(title = "DPI Bypass") { padding ->
+        CompositionLocalProvider(LocalCardGate provides gate) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
@@ -234,19 +241,21 @@ fun HomeScreen(
 
                 // 2 — Kahraman daire
                 Box(Modifier.entrance(entrance, 1)) {
-                    ConnectOrb(
-                        state = state,
-                        uptimeText = uptime,
-                        onClick = {
-                            when (state) {
-                                ConnectionState.Connected,
-                                ConnectionState.Connecting,
-                                ConnectionState.Testing,
-                                -> onDisconnect()
-                                else -> onConnect()
-                            }
-                        },
-                    )
+                    Live {
+                        ConnectOrb(
+                            state = state,
+                            uptimeText = uptime(),
+                            onClick = {
+                                when (state) {
+                                    ConnectionState.Connected,
+                                    ConnectionState.Connecting,
+                                    ConnectionState.Testing,
+                                    -> onDisconnect()
+                                    else -> onConnect()
+                                }
+                            },
+                        )
+                    }
                 }
 
                 VSpace(24.dp)
@@ -265,17 +274,19 @@ fun HomeScreen(
                         textAlign = TextAlign.Center,
                     )
                     VSpace(6.dp)
-                    Text(
-                        text = if (paused) {
-                            "${formatUptime(pausedUntil - nowMs)} sonra kendisi bağlanır. Şimdi bağlanmak için düğmeye dokun."
-                        } else {
-                            connectionSupport(state)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
+                    Live {
+                        Text(
+                            text = if (paused) {
+                                "${formatUptime(pausedUntil - now.longValue)} sonra kendisi bağlanır. Şimdi bağlanmak için düğmeye dokun."
+                            } else {
+                                connectionSupport(state)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
                     // Bağlantı kurulamadıysa nedeni (iç kod değil, okunur açıklama).
                     failure?.takeIf { state == ConnectionState.Failed }?.let {
                         VSpace(6.dp)
@@ -367,41 +378,20 @@ fun HomeScreen(
                                 valueColor = if (profile?.latencyMs != null) accent else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
-                            StatTile(
-                                label = "Süre",
-                                value = uptime ?: "—",
-                                icon = Icons.Rounded.Timer,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
+                            Live {
+                                StatTile(
+                                    label = "Süre",
+                                    value = uptime() ?: "—",
+                                    icon = Icons.Rounded.Timer,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                            }
                         }
                     }
                 }
 
                 // 5 — Sosyal Erişim: e-Devlet doğrulaması olmadan platformlar
-                SectionHeader("Sosyal erişim", modifier = Modifier.entrance(entrance, 4))
-                val exitProbe by viewModel.exitProbe.collectAsStateWithLifecycle()
-                val exitStatus by viewModel.exitStatus.collectAsStateWithLifecycle()
-                val exitHeadline = ExitView.headline(settings, state, exitStatus, exitProbe)
-                AppCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .entrance(entrance, 4)
-                        .testTag("home-exit"),
-                    tone = when (exitHeadline) {
-                        ExitHeadline.WORKING -> CardTone.Accent
-                        ExitHeadline.SERVER_DOWN,
-                        ExitHeadline.SERVER_IN_TURKEY -> CardTone.Danger
-                        else -> CardTone.Plain
-                    },
-                    onClick = { onNavigate(Dest.Social.route) },
-                ) {
-                    ListRow(
-                        title = "e-Devlet doğrulaması olmadan",
-                        subtitle = homeExitLine(exitHeadline, exitProbe?.countryCode, settings.exitPlatforms.size),
-                        icon = Icons.Rounded.Public,
-                        onClick = { onNavigate(Dest.Social.route) },
-                    )
-                }
+                if (Features.SOCIAL_ACCESS) SocialAccessSection(viewModel, settings, state, entrance) { onNavigate(Dest.Social.route) }
 
                 // 6 — Hızlı işlemler
                 SectionHeader("Hızlı işlemler", modifier = Modifier.entrance(entrance, 4))
@@ -497,6 +487,45 @@ fun HomeScreen(
                 }
             }
         }
+        }
+    }
+}
+
+/** Kendi yenilenme alanı: içinde okunan sayaç yalnızca burayı yeniden kurar. */
+@Composable
+private fun Live(content: @Composable () -> Unit) = content()
+
+@Composable
+private fun SocialAccessSection(
+    viewModel: AppViewModel,
+    settings: Settings,
+    state: ConnectionState,
+    entrance: () -> Float,
+    onOpen: () -> Unit,
+) {
+    SectionHeader("Sosyal erişim", modifier = Modifier.entrance(entrance, 4))
+    val exitProbe by viewModel.exitProbe.collectAsStateWithLifecycle()
+    val exitStatus by viewModel.exitStatus.collectAsStateWithLifecycle()
+    val exitHeadline = ExitView.headline(settings, state, exitStatus, exitProbe)
+    AppCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .entrance(entrance, 4)
+            .testTag("home-exit"),
+        tone = when (exitHeadline) {
+            ExitHeadline.WORKING -> CardTone.Accent
+            ExitHeadline.SERVER_DOWN,
+            ExitHeadline.SERVER_IN_TURKEY -> CardTone.Danger
+            else -> CardTone.Plain
+        },
+        onClick = onOpen,
+    ) {
+        ListRow(
+            title = "e-Devlet doğrulaması olmadan",
+            subtitle = homeExitLine(exitHeadline, exitProbe?.countryCode, settings.exitPlatforms.size),
+            icon = Icons.Rounded.Public,
+            onClick = onOpen,
+        )
     }
 }
 

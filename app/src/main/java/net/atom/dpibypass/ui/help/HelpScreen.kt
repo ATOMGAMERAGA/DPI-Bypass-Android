@@ -30,6 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,11 +75,7 @@ fun HelpScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val speed by viewModel.speed.collectAsStateWithLifecycle()
 
     // İzin sayfasından dönünce satır kendiliğinden kaybolsun.
-    var batteryLimited by remember { mutableStateOf(!AppUsage.isIgnoringBatteryOptimizations(context)) }
-    LifecycleResumeEffect(Unit) {
-        batteryLimited = !AppUsage.isIgnoringBatteryOptimizations(context)
-        onPauseOrDispose { }
-    }
+    val batteryLimited = rememberBatteryLimited()
 
     AppScreen(
         title = "Bir sorun mu var?",
@@ -244,6 +244,27 @@ internal fun report(s: Settings, state: ConnectionState, profile: String?, healt
 private fun share(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     runCatching { context.startActivity(Intent.createChooser(send, "Durum bilgisini paylaş")) }
+}
+
+private var lastBatteryLimited = false
+
+/**
+ * Pil kısıtı var mı? İzin sayfasından dönünce yeniden sorulur. Sistem servisine soru
+ * arka planda gider; ana iş parçacığında sorulunca sayfanın açılışı takılıyordu.
+ */
+@Composable
+fun rememberBatteryLimited(): Boolean {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var limited by remember { mutableStateOf(lastBatteryLimited) }
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch {
+            limited = withContext(Dispatchers.IO) { !AppUsage.isIgnoringBatteryOptimizations(context) }
+            lastBatteryLimited = limited
+        }
+        onPauseOrDispose { job.cancel() }
+    }
+    return limited
 }
 
 @SuppressLint("BatteryLife")

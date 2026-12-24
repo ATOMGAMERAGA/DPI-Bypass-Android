@@ -9,6 +9,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import net.atom.dpibypass.data.AppFilterMode
@@ -31,9 +33,9 @@ class SettingsRepositoryTest {
     @After fun tearDown() { scopes.forEach { it.cancel() }; dir.deleteRecursively() }
 
     /** Her çağrı yeni bir DataStore örneği: süreç yeniden başlamış gibi. */
-    private fun repo(): SettingsRepository {
+    private fun repo(socialAccess: Boolean = true): SettingsRepository {
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes += it }
-        return SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "dpi_settings.preferences_pb") }) { false }
+        return SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "dpi_settings.preferences_pb") }, socialAccess = socialAccess) { false }
     }
 
     /** VPN Tüneli anahtarı ana ayar dosyasına (yedeklenen) değil, ayrı dosyaya yazılır. */
@@ -54,6 +56,29 @@ class SettingsRepositoryTest {
         assertEquals(setOf("com.instagram.android"), s.vpnApps)
         assertFalse(String(main.readBytes()).contains("GIZLI-ANAHTAR"))
         assertTrue(String(secret.readBytes()).contains("GIZLI-ANAHTAR"))
+    }
+
+    /** Dosya ancak önceki DataStore tamamen kapanınca yeniden açılabilir. */
+    private suspend fun closeAll() { scopes.forEach { it.coroutineContext.job.cancelAndJoin() }; scopes.clear() }
+
+    /** Özellik kapalıyken eski kullanıcının açık bıraktığı çıkış çalışmaz ama kaydı silinmez. */
+    @Test fun hiddenSocialAccessIsOffButKeepsSavedChoices() = runBlocking {
+        repo().run {
+            setSocialAccessEnabled(true)
+            setExitEnabled(true)
+            setExitServer("socks5://203.0.113.5:1080")
+            updateExitPlatforms { it + "instagram" }
+        }
+        closeAll()
+        val hidden = repo(socialAccess = false).settings.first()
+        assertFalse(hidden.socialAccessEnabled)
+        assertFalse(hidden.exitEnabled)
+        assertEquals(null, net.atom.dpibypass.vpn.TunnelConfig.from(hidden).exit)
+        assertEquals("socks5://203.0.113.5:1080", hidden.exitServer)
+        closeAll()
+        val back = repo().settings.first()
+        assertTrue(back.socialAccessEnabled && back.exitEnabled)
+        assertEquals(setOf("instagram"), back.exitPlatforms)
     }
 
     @Test fun rapidConcurrentAppTogglesLoseNothing() = runBlocking {

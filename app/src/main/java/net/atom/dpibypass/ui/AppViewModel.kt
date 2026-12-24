@@ -49,7 +49,10 @@ data class AppEntry(
     val packageName: String,
     val label: String,
     val system: Boolean,
-)
+) {
+    /** Arama ve sıralama anahtarı; liste arka planda kurulurken bir kez hesaplanır. */
+    val sortKey: String = label.lowercase()
+}
 
 /**
  * O an gerçekten bağlı olunan ağın özeti. [isp] çözülene kadar null'dır; ASN
@@ -238,9 +241,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
      */
     fun refreshNetwork() {
         val detector = IspDetector(getApplication<Application>())
-        val transport = detector.activeTransport()
-        _network.value = NetworkInfo(transport = transport, isp = null, resolving = true)
         launch {
+            // Sistem servisine soru: ana iş parçacığında sorulunca ana ekranın açılışı takılıyordu.
+            val transport = withContext(Dispatchers.IO) { detector.activeTransport() }
+            _network.value = NetworkInfo(transport = transport, isp = null, resolving = true)
             val isp = runCatching { detector.bestGuess() }.getOrNull()
             _network.value = NetworkInfo(transport = transport, isp = isp, resolving = false)
         }
@@ -579,7 +583,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
                             system = (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
                         )
                     }
-                    .sortedWith(compareBy({ it.system }, { it.label.lowercase() }))
+                    .sortedWith(compareBy({ it.system }, { it.sortKey }))
                     .toList()
             }
             _apps.value = list

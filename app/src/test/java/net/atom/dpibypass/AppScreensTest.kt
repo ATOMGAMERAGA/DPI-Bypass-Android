@@ -3,6 +3,9 @@ package net.atom.dpibypass
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -78,11 +81,31 @@ class AppScreensTest {
     private fun tab(label: String) = compose.onNode(hasContentDescriptionExactly(label))
 
     private fun tour(name: String, theme: ThemePref, fontScale: Float = 1f) = app(name, theme, fontScale) { shot ->
-        for (label in listOf("Durum", "Sosyal Erişim", "Strateji", "Uygulamalar", "Ayarlar")) {
+        for (label in listOf("Durum", "Strateji", "Uygulamalar", "Ayarlar")) {
             tab(label).performClick()
             tab(label).assertIsSelected()
+            assertNoSocialAccess()
             shot(label.lowercase().replace(" ", "-").replace("ş", "s"))
         }
+    }
+
+    /** Sosyal Erişim'in kodu durur ama hiçbir sayfadan görünmez, açılamaz. */
+    private fun assertNoSocialAccess() = compose.onAllNodes(
+        hasText("sosyal", substring = true, ignoreCase = true) or
+            hasContentDescription("sosyal", substring = true, ignoreCase = true) or
+            hasText("e-devlet doğrulaması", substring = true, ignoreCase = true),
+    ).assertCountEquals(0)
+
+    /** VPN Tüneli eskiden Sosyal Erişim'in altındaydı; artık Uygulamalar'dan açılır. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun vpnTunnelStaysReachableWithoutSocialAccess() = app("vpn", ThemePref.Dark) { shot ->
+        tab("Uygulamalar").performClick()
+        compose.onNodeWithText("Windscribe / Proton VPN ile birlikte kullan").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Başka VPN açıkken uyar").assertExists()
+        tab("Uygulamalar").assertIsSelected()
+        assertNoSocialAccess()
+        shot("tunel")
     }
 
     @Test @Config(qualifiers = "w360dp-h760dp-xhdpi") fun phoneLight() = tour("360-acik", ThemePref.Light)
@@ -102,14 +125,14 @@ class AppScreensTest {
         shot("basa-dondu")
 
         compose.mainClock.autoAdvance = false
-        tab("Sosyal Erişim").performClick()
+        tab("Strateji").performClick()
         for (i in 1..6) {
             compose.mainClock.advanceTimeBy(64)
             shot("yolda-$i")
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        tab("Sosyal Erişim").assertIsSelected()
+        tab("Strateji").assertIsSelected()
 
         compose.onNodeWithTag("dock").performTouchInput { down(center.copy(x = width * 0.3f)); moveBy(Offset(width * 0.1f, 0f)); moveBy(Offset(width * 0.3f, 0f)) }
         shot("tutulu")

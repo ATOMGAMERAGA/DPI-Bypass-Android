@@ -115,12 +115,12 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
         val base = if (q.isBlank()) {
             apps
         } else {
-            apps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+            apps.filter { it.sortKey.contains(q) || it.packageName.lowercase().contains(q) }
         }
         base.sortedWith(
             compareByDescending<AppEntry> { it.packageName in selected }
                 .thenByDescending { it.packageName in FAVORITES }
-                .thenBy { it.label.lowercase() },
+                .thenBy { it.sortKey },
         )
     }
 

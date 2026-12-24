@@ -4,7 +4,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -55,6 +60,8 @@ fun Modifier.entrance(progress: () -> Float, index: Int = 0): Modifier = graphic
     val local = ((progress() - index * STAGGER_STEP) / BLOCK_SPAN).coerceIn(0f, 1f)
     // Opaklık önce dolar (kare 0.75'te tamam), hareket ve ölçek arkadan gelir.
     alpha = (local / 0.75f).coerceAtMost(1f)
+    // Yarı saydam her blok için ayrı bir ekran dışı tampon açılmasın.
+    compositingStrategy = CompositingStrategy.ModulateAlpha
     translationY = (1f - local) * 28.dp.toPx()
     val s = 0.96f + 0.04f * local
     scaleX = s
@@ -75,6 +82,55 @@ class EntranceQueue(internal val progress: State<Float>) {
         /** Bundan sonrakiler ekranın altındadır; hepsi son sırayla birlikte gelir. */
         const val LAST_INDEX = 6
     }
+}
+
+/**
+ * Ekranı tek karede değil, KARE KARE kurar. Uzun bir sayfanın (Ayarlar: 10+ kart) tamamı
+ * ilk karede kurulunca sekme geçişi o karede takılıyordu. Kartlar sıra numarası alır; ilk
+ * [FIRST_CARDS] tanesi hemen, kalanlar her karede birer birer eklenir. Ekrana sığanlar
+ * kendi giriş animasyonu daha başlamadan hazır olur, gerisi zaten ekranın altındadır.
+ */
+@Stable
+class CardGate {
+    private var taken = 0
+    internal var open by mutableIntStateOf(FIRST_CARDS)
+        private set
+
+    internal fun take(): Int = taken++
+    /** Sıradaki kartın numarası; başlıklar kendi kartlarıyla birlikte gelir. */
+    internal fun peek(): Int = taken
+
+    internal suspend fun run() {
+        while (open <= taken) {
+            withFrameNanos { }
+            open++
+        }
+        open = Int.MAX_VALUE
+    }
+
+    private companion object {
+        const val FIRST_CARDS = 2
+    }
+}
+
+val LocalCardGate = staticCompositionLocalOf<CardGate?> { null }
+
+@Composable
+fun rememberCardGate(): CardGate {
+    val gate = remember { CardGate() }
+    LaunchedEffect(gate) { gate.run() }
+    return gate
+}
+
+/** Sırası gelmeden false; [LocalCardGate] yoksa hep true. */
+@Composable
+internal fun gateOpen(header: Boolean = false): Boolean {
+    val gate = LocalCardGate.current ?: return true
+    val open = remember(gate) {
+        val index = if (header) gate.peek() else gate.take()
+        derivedStateOf { index < gate.open }
+    }
+    return open.value
 }
 
 val LocalEntranceQueue = staticCompositionLocalOf<EntranceQueue?> { null }

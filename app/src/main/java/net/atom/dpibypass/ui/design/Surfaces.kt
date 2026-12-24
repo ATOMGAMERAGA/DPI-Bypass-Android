@@ -1,8 +1,12 @@
 package net.atom.dpibypass.ui.design
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -38,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
@@ -79,6 +84,7 @@ fun AppCard(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (!gateOpen()) return
     val scheme = MaterialTheme.colorScheme
     val dark = LocalIsDarkTheme.current
     // Cam rengi: nötr yüzeyden aksana doğru karıştırılır. Ton değişimi (ör. bir
@@ -131,6 +137,7 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
     trailing: @Composable (() -> Unit)? = null,
 ) {
+    if (!gateOpen(header = true)) return
     Row(
         modifier = modifier
             .queuedEntrance()
@@ -156,6 +163,34 @@ fun SectionHeader(
 }
 
 /**
+ * [AnimatedContent], ama değer İLK KEZ değişene kadar yalnızca içeriği çizer. Çoğu ikon ve
+ * etiket ömrü boyunca hiç değişmez; her biri için kurulan geçiş makinesi ekranın açılışını
+ * boşuna ağırlaştırıyordu. İlk değişim de sonrakiler gibi animasyonludur.
+ */
+@Composable
+internal fun <T> SwapContent(
+    targetState: T,
+    transitionSpec: AnimatedContentTransitionScope<T>.() -> ContentTransform,
+    contentAlignment: Alignment,
+    label: String,
+    content: @Composable (T) -> Unit,
+) {
+    val first = remember { targetState }
+    val swapped = remember { booleanArrayOf(false) }
+    if (targetState != first) swapped[0] = true
+    if (!swapped[0]) {
+        content(targetState)
+    } else {
+        val state = remember { MutableTransitionState(first) }
+        state.targetState = targetState
+        rememberTransition(state, label).AnimatedContent(
+            transitionSpec = transitionSpec,
+            contentAlignment = contentAlignment,
+        ) { content(it) }
+    }
+}
+
+/**
  * Yuvarlak, tonlanmış ikon kabı. İkon değiştiğinde eskisi yukarı süzülüp çıkar,
  * yenisi aşağıdan gelir — durum değişimi fark edilir olur.
  */
@@ -174,7 +209,7 @@ fun IconBubble(
             .background(bubbleTint.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
+        SwapContent(
             targetState = icon,
             transitionSpec = {
                 (slideInVertically { it / 2 } + fadeIn(Motion.effectsDefault())) togetherWith
@@ -211,7 +246,7 @@ fun ListRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val highlight by animateFloatAsState(
+    val highlight = animateFloatAsState(
         targetValue = if (pressed && onClick != null) 1f else 0f,
         animationSpec = Motion.effectsDefault(),
         label = "rowPress",
@@ -225,7 +260,7 @@ fun ListRow(
                 if (onClick != null) {
                     Modifier
                         .pressScale(interaction, pressedScale = 0.985f)
-                        .background(highlightColor.copy(alpha = 0.06f * highlight))
+                        .drawBehind { drawRect(highlightColor, alpha = 0.06f * highlight.value) }
                         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 } else {
                     Modifier
@@ -358,12 +393,13 @@ fun StatTile(
             )
         }
         if (animateValue) {
-            AnimatedContent(
+            SwapContent(
                 targetState = value,
                 transitionSpec = {
                     (slideInVertically { it } + fadeIn(Motion.effectsDefault())) togetherWith
                         (slideOutVertically { -it } + fadeOut(Motion.effectsFast()))
                 },
+                contentAlignment = Alignment.TopStart,
                 label = "tileValue",
             ) { current ->
                 Text(

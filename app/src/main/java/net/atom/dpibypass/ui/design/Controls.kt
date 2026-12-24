@@ -168,7 +168,7 @@ fun AppButton(
             }
             // Etiket değişince (ör. "Testi başlat" → "Test sürüyor…") yazı
             // çaprazlama geçer; düğme aynı düğme olarak kalır.
-            AnimatedContent(
+            SwapContent(
                 targetState = text,
                 transitionSpec = {
                     (fadeIn(Motion.effectsDefault()) + scaleIn(initialScale = 0.92f)) togetherWith

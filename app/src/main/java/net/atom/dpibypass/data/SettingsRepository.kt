@@ -141,6 +141,7 @@ private const val KEY_SAVED_AT = "at"
 class SettingsRepository(
     private val store: DataStore<Preferences>,
     secretStore: DataStore<Preferences>? = null,
+    private val socialAccess: Boolean = Features.SOCIAL_ACCESS,
     private val samsungDefault: () -> Boolean = DeviceInfo::isSamsung,
 ) {
     constructor(context: Context) : this(context.applicationContext.dataStore, secretStore = context.applicationContext.secretStore)
@@ -156,6 +157,9 @@ class SettingsRepository(
             p.toSettings().copy(vpnConfig = sec[Keys.VPN_CONFIG] ?: "")
         })
         .catch { e -> if (e is IOException) emit(emptyPreferences().toSettings().copy(readError = true)) else throw e }
+        // Uygulamanın her yeri (servis, açılış alıcısı, arayüz) ayarı buradan okur: özellik
+        // kapalıyken eski "açık" kaydı hiçbir yerde etkili olmaz, dosyada ise durur.
+        .map { if (socialAccess) it else it.copy(socialAccessEnabled = false, exitEnabled = false) }
 
     private fun Preferences.toSettings(): Settings = Settings(
         operationMode = OperationMode.fromName(this[Keys.OPERATION_MODE]),

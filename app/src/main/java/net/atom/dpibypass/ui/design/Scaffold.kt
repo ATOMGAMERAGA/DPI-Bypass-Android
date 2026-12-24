@@ -267,6 +267,7 @@ fun AppScreen(
     PublishScroll(scroll)
     val entrance = rememberEntrance()
     val queue = remember(entrance) { EntranceQueue(entrance) }
+    val gate = rememberCardGate()
 
     AppScaffold(title = title, modifier = modifier, actions = actions) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -280,7 +281,7 @@ fun AppScreen(
                     .padding(bottom = if (tablet) 32.dp else DockSpacing),
             ) {
                 PageHeader(title = title, subtitle = subtitle)
-                CompositionLocalProvider(LocalEntranceQueue provides queue) { content() }
+                CompositionLocalProvider(LocalEntranceQueue provides queue, LocalCardGate provides gate) { content() }
             }
         }
     }

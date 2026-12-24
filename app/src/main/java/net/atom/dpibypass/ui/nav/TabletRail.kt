@@ -62,7 +62,7 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Dest.entries.forEach { dest ->
+            Dest.tabs.forEach { dest ->
                 val isSelected = current == dest.route
                 val shape = RoundedCornerShape(20.dp)
                 Column(

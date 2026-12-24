@@ -62,6 +62,7 @@ import net.atom.dpibypass.data.AppFilterMode
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.data.Settings
 import net.atom.dpibypass.social.Countries
+import net.atom.dpibypass.data.Features
 import net.atom.dpibypass.social.ExitProbe
 import net.atom.dpibypass.ui.AppEntry
 import net.atom.dpibypass.ui.AppViewModel
@@ -357,8 +358,8 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
         }
 
         // ---- Sosyal Erişim ----
-        SectionHeader("Sosyal Erişim")
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        if (Features.SOCIAL_ACCESS) SectionHeader("Sosyal Erişim")
+        if (Features.SOCIAL_ACCESS) AppCard(modifier = Modifier.fillMaxWidth()) {
             SwitchRow(
                 title = "Sosyal platformları da VPN'den çıkar",
                 subtitle = "Sosyal Erişim'de seçili platformlar (Instagram, X, TikTok…) hangi uygulamadan ya da tarayıcıdan açılırsa " +
@@ -472,7 +473,8 @@ private fun VpnHero(
         VpnHeadline.NO_ENGINE -> H("Bu derlemede yok", "WireGuard motoru bu APK'ya girmemiş. GitHub Releases'teki resmî sürümü kur.", scheme.error, Icons.Rounded.ErrorOutline)
         VpnHeadline.NEED_CONFIG -> H("Yapılandırma gerekli", "Proton VPN (ücretsiz) ya da Windscribe'dan WireGuard dosyasını al ve aşağıdan ekle.", scheme.primary, Icons.Rounded.VpnKey)
         VpnHeadline.OFF -> H("Kapalı", "$provider eklendi ama kapalı. Aç: seçtiğin uygulamalar VPN'den gitsin.", scheme.onSurfaceVariant, Icons.Rounded.VpnKey)
-        VpnHeadline.NEED_ROUTES -> H("Uygulama seç", "VPN'den geçecek uygulamaları 3. adımda seç ya da Sosyal Erişim platformlarını VPN'e bağla.", scheme.primary, Icons.Rounded.Apps)
+        VpnHeadline.NEED_ROUTES -> H("Uygulama seç", "VPN'den geçecek uygulamaları 3. adımda seç" +
+            (if (Features.SOCIAL_ACCESS) " ya da Sosyal Erişim platformlarını VPN'e bağla." else "."), scheme.primary, Icons.Rounded.Apps)
         VpnHeadline.NEED_CONNECT -> H(
             if (connection == ConnectionState.Connecting || connection == ConnectionState.Testing) "Bağlanıyor…" else "Hazır — bağlanayım mı?",
             "DPI Bypass kapalı. Bağlanınca $provider, DPI motoruyla birlikte tek tünelde açılır.", scheme.primary, Icons.Rounded.Shield,
