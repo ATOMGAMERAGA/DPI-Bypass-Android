@@ -77,6 +77,13 @@ import kotlin.math.ceil
 //     (dock, üst başlık şeridi) bunu kullanır; böylece altlarından kayan yazılar
 //     gerçekten bulanıklaşır.
 //
+// GERÇEK BULANIKLIK YALNIZCA KABUKTA. Aurora zaten yumuşak geçişli bir ışıktır;
+// onu bir kez daha bulanıklaştırmak gözle görülür bir şey katmaz. Buna karşılık
+// her kart, kutucuk ve metin alanı kaydırmanın HER karesinde kendi bulanıklığını
+// baştan hesaplatıyordu (ekranda onlarca geçiş) ve güçlü telefonlarda bile kare
+// kaçıyordu. İçerik akışındaki camlar bu yüzden yalnızca ton + parlama + kenarlık
+// çizer; altından yazı kayan kabuk öğeleri ise bulanıklığını korur.
+//
 // Kural: bir yüzey, kendisini de içeren bir katmanı örnekleyemez (sonsuz döngü).
 // Bu yüzden dock ve overlay'ler kayıt alanının DIŞINDA durur.
 // ---------------------------------------------------------------------------
@@ -94,16 +101,12 @@ class BackdropState internal constructor(
     internal val layer: GraphicsLayer,
     /**
      * Kayıt yalnızca kaynağın KENDİ çizimini içeriyorsa (alt katmanı olan çocuk
-     * yok) true. O zaman içerik ancak kaynak yeniden çizilince değişir ve
-     * [version] bunu güvenilir biçimde izler; cam yüzeyler değişmeyen karede
-     * bulanıklığı yeniden hesaplatmaz (bkz. [glass]).
+     * yok) true. Bunu örnekleyen yüzeylerin altından yazı kaymaz; bulanıklık
+     * istemezler (bkz. [flatGlass]).
      */
     internal val selfContained: Boolean = false,
 ) {
     internal var origin: Offset = Offset.Zero
-
-    /** Kaynak her yeniden kaydedildiğinde artar. Bilerek `State` değildir. */
-    internal var version: Long = 0L
     internal val hasContent: Boolean
         get() = layer.size.width > 0 && layer.size.height > 0
 }
@@ -143,7 +146,8 @@ val LocalShellBackdrop = staticCompositionLocalOf<BackdropState?> { null }
 val LocalFrameTick = staticCompositionLocalOf<State<Long>> { mutableStateOf(0L) }
 
 /** Bir ekran geçişinin (giriş + kademeli içerik) en uzun süresi. */
-private const val TRANSITION_NANOS = 900_000_000L
+internal const val TRANSITION_MS = 900L
+private const val TRANSITION_NANOS = TRANSITION_MS * 1_000_000L
 
 /** [transitionKey] değişince geçiş bitene dek her karede artan sayaç. */
 @Composable
@@ -170,7 +174,6 @@ fun Modifier.backdropSource(state: BackdropState?): Modifier {
             // `record` DrawScope üzerinde GraphicsLayer'a tanımlı bir üye
             // uzantıdır: alıcı katmanın kendisidir.
             state.layer.record { this@drawWithContent.drawContent() }
-            state.version++
             drawLayer(state.layer)
         }
 }
@@ -297,6 +300,10 @@ fun Modifier.glass(
     val chrome = LocalChrome.current
     // Yalnız zemini örnekleyen camların arkasındaki görüntü kaydırmayla değişmez.
     val tracksScroll = backdrop?.selfContained == false || overlayBackdrop?.selfContained == false
+    // Arkasında yalnızca aurora olan yüzey bulanıklık istemez (bkz. dosya başı).
+    if (!tracksScroll) {
+        return flatGlass(shape, level, backdrop, tintColor, borderColor, borderWidth, sheen, alpha)
+    }
     val blurLayer = rememberGraphicsLayer()
 
     val radiusPx = with(density) { level.blurRadius().toPx() }
@@ -321,31 +328,10 @@ fun Modifier.glass(
     // kendi rengiyle doldurulur: dışarısı, zaten üstüne binecek tonun aynısıdır.
     val baseFill = tintColor.copy(alpha = 1f)
 
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val stroke = borderColor ?: onSurface.copy(alpha = if (dark) 0.16f else 0.12f)
-    // Koyu temada içerik kartlarının kenarı ve parlaması boydan bağımsızdır: eskiden uzun
-    // kart gri, kısa kart siyah görünüyor, alt kenarlar kayboluyordu.
-    val solid = dark && (level == GlassLevel.Card || level == GlassLevel.Inset)
-    val borderBrush = remember(stroke, solid) {
-        Brush.verticalGradient(listOf(stroke, stroke.copy(alpha = stroke.alpha * if (solid) 0.7f else 0.28f)))
-    }
-    // Üst kenardaki ışık: camın kalınlığını hissettiren tek detay. Üç durak,
-    // tek durağın verdiği "beyaz şerit" izlenimini kırar — parlama tepeden
-    // başlar, hızla söner, gövdenin ortasında biter.
-    val sheenBrush = remember(dark, solid, density) {
-        if (solid) Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.035f),
-            1f to Color.Transparent,
-            endY = with(density) { 56.dp.toPx() },
-        ) else Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.16f else 0.50f),
-            0.32f to Color.White.copy(alpha = if (dark) 0.035f else 0.11f),
-            1f to Color.Transparent,
-        )
-    }
+    val borderBrush = rememberGlassBorder(level, borderColor)
+    val sheenBrush = rememberSheen(level)
     val strokePx = with(density) { borderWidth.toPx() }
     val position = remember { PositionHolder() }
-    val recorded = remember { RecordCache() }
 
     return this
         .clip(shape)
@@ -383,13 +369,7 @@ fun Modifier.glass(
                     // Çizerken aynı pay geri ötelenir, taşan kısmı da dıştaki
                     // clip(shape) kırpar.
                     val pad = padPx.toFloat()
-                    // Kayıt yalnızca girdileri değişince yenilenir. Her karede yeniden
-                    // kaydetmek, arkadaki aurora DEĞİŞMESE bile ekrandaki her cam
-                    // yüzeyin bulanıklığını GPU'da baştan hesaplatıyordu — boşta
-                    // duran ekranda bile sürekli ısınma ve kasma demekti. Aynı
-                    // girdilerle kayıt birebir aynı çizimi üretir.
-                    val reusable = (base == null || base.selfContained) && (over == null || over.selfContained)
-                    if (!reusable || recorded.changed(visible, position.value, base, over, baseFill, padPx)) blurLayer.record(
+                    blurLayer.record(
                         size = IntSize(
                             ceil(visible.width).toInt() + padPx * 2,
                             ceil(visible.height).toInt() + padPx * 2,
@@ -423,6 +403,85 @@ fun Modifier.glass(
                 }
             }
         }
+}
+
+/**
+ * İçerik akışındaki cam: ton + parlama + kenarlık. Bulanıklık, konum takibi ve kare
+ * sayacı YOKTUR; kaydırırken çizim listesi hiç yeniden kaydedilmez, hazır hâliyle taşınır.
+ */
+@Composable
+private fun Modifier.flatGlass(
+    shape: Shape,
+    level: GlassLevel,
+    backdrop: BackdropState?,
+    tintColor: Color,
+    borderColor: Color?,
+    borderWidth: Dp,
+    sheen: Boolean,
+    alpha: () -> Float,
+): Modifier {
+    val dark = LocalIsDarkTheme.current
+    val tint = tintColor.copy(alpha = level.tintAlpha(dark))
+    val borderBrush = rememberGlassBorder(level, borderColor)
+    val sheenBrush = rememberSheen(level)
+    val strokePx = with(LocalDensity.current) { borderWidth.toPx() }
+    // Kahraman dairenin ARKASINDA kendi ışıması ve halkası var; onlar camdan sızmasın
+    // diye altına zemin katmanı yeniden serilir (tek doku kopyası, bulanıklık yok).
+    val ground = backdrop?.takeIf { level == GlassLevel.Hero }
+    val position = remember { PositionHolder() }
+    return this
+        .clip(shape)
+        .then(if (ground != null) Modifier.onGloballyPositioned { position.value = it.positionInWindow() } else Modifier)
+        .drawWithCache {
+            val outline = if (strokePx > 0f) shape.createOutline(size, layoutDirection, this) else null
+            val stroke = Stroke(strokePx)
+            onDrawBehind {
+                val a = alpha().coerceIn(0f, 1f)
+                if (a <= 0.004f) return@onDrawBehind
+                if (ground != null && ground.hasContent) {
+                    val at = position.value
+                    translate(ground.origin.x - at.x, ground.origin.y - at.y) { drawLayer(ground.layer) }
+                }
+                drawRect(tint, alpha = a)
+                if (sheen) drawRect(sheenBrush, alpha = a)
+                if (outline != null) drawOutline(outline, borderBrush, alpha = a, style = stroke)
+            }
+        }
+}
+
+// Koyu temada içerik kartlarının kenarı ve parlaması boydan bağımsızdır: eskiden uzun
+// kart gri, kısa kart siyah görünüyor, alt kenarlar kayboluyordu.
+private fun GlassLevel.isSolid(dark: Boolean) = dark && (this == GlassLevel.Card || this == GlassLevel.Inset)
+
+@Composable
+private fun rememberGlassBorder(level: GlassLevel, borderColor: Color?): Brush {
+    val dark = LocalIsDarkTheme.current
+    val stroke = borderColor ?: MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.16f else 0.12f)
+    val solid = level.isSolid(dark)
+    return remember(stroke, solid) {
+        Brush.verticalGradient(listOf(stroke, stroke.copy(alpha = stroke.alpha * if (solid) 0.7f else 0.28f)))
+    }
+}
+
+// Üst kenardaki ışık: camın kalınlığını hissettiren tek detay. Üç durak, tek durağın
+// verdiği "beyaz şerit" izlenimini kırar — parlama tepeden başlar, hızla söner,
+// gövdenin ortasında biter.
+@Composable
+private fun rememberSheen(level: GlassLevel): Brush {
+    val dark = LocalIsDarkTheme.current
+    val solid = level.isSolid(dark)
+    val density = LocalDensity.current
+    return remember(dark, solid, density) {
+        if (solid) Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.035f),
+            1f to Color.Transparent,
+            endY = with(density) { 56.dp.toPx() },
+        ) else Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.16f else 0.50f),
+            0.32f to Color.White.copy(alpha = if (dark) 0.035f else 0.11f),
+            1f to Color.Transparent,
+        )
+    }
 }
 
 /**
@@ -463,51 +522,6 @@ private fun visibleSlice(
  */
 internal class PositionHolder {
     var value: Offset by mutableStateOf(Offset.Zero)
-}
-
-/**
- * Bulanıklık katmanının son kaydının girdileri. [changed] girdiler farklıysa
- * yenilerini saklar ve true döner. Ayırma (allocation) yapmaz: her karede çağrılır.
- */
-internal class RecordCache {
-    private var valid = false
-    private var left = 0f
-    private var top = 0f
-    private var right = 0f
-    private var bottom = 0f
-    private var posX = 0f
-    private var posY = 0f
-    private var base: BackdropState? = null
-    private var baseVersion = 0L
-    private var baseOriginX = 0f
-    private var baseOriginY = 0f
-    private var over: BackdropState? = null
-    private var overVersion = 0L
-    private var overOriginX = 0f
-    private var overOriginY = 0f
-    private var fill: Color = Color.Unspecified
-    private var pad = 0
-
-    fun changed(visible: Rect, position: Offset, b: BackdropState?, o: BackdropState?, baseFill: Color, padPx: Int): Boolean {
-        val same = valid &&
-            left == visible.left && top == visible.top && right == visible.right && bottom == visible.bottom &&
-            posX == position.x && posY == position.y &&
-            base === b && baseVersion == (b?.version ?: 0L) &&
-            baseOriginX == (b?.origin?.x ?: 0f) && baseOriginY == (b?.origin?.y ?: 0f) &&
-            over === o && overVersion == (o?.version ?: 0L) &&
-            overOriginX == (o?.origin?.x ?: 0f) && overOriginY == (o?.origin?.y ?: 0f) &&
-            fill == baseFill && pad == padPx
-        if (same) return false
-        valid = true
-        left = visible.left; top = visible.top; right = visible.right; bottom = visible.bottom
-        posX = position.x; posY = position.y
-        base = b; baseVersion = b?.version ?: 0L
-        baseOriginX = b?.origin?.x ?: 0f; baseOriginY = b?.origin?.y ?: 0f
-        over = o; overVersion = o?.version ?: 0L
-        overOriginX = o?.origin?.x ?: 0f; overOriginY = o?.origin?.y ?: 0f
-        fill = baseFill; pad = padPx
-        return true
-    }
 }
 
 /**

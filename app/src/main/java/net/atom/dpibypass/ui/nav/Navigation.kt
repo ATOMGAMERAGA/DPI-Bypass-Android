@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavController
+import net.atom.dpibypass.data.Features
 import net.atom.dpibypass.ui.design.ChromeState
 
 enum class Dest(
@@ -27,14 +28,19 @@ enum class Dest(
     Social("social-access", "Sosyal Erişim", "Sosyal", Icons.Outlined.Public, Icons.Rounded.Public),
     Mode("mode", "Strateji", "Strateji", Icons.Outlined.Tune, Icons.Rounded.Tune),
     Apps("apps", "Uygulamalar", "Uygulamalar", Icons.Outlined.Apps, Icons.Rounded.Apps),
-    Settings("settings", "Ayarlar", "Ayarlar", Icons.Outlined.Settings, Icons.Rounded.Settings),
+    Settings("settings", "Ayarlar", "Ayarlar", Icons.Outlined.Settings, Icons.Rounded.Settings);
+
+    companion object {
+        /** Dock'ta ve tablet rayında görünen sekmeler. */
+        val tabs: List<Dest> = entries.filter { it != Social || Features.SOCIAL_ACCESS }
+    }
 }
 
 /** Dock'ta yer almayan alt sayfalar: Sosyal Erişim'e aittir, gezinmede o sekme seçili kalır. */
 const val SocialRoute = "social"
 const val SocialAdvancedRoute = "social/advanced"
 const val SocialDiagnosticsRoute = "social/diagnostics"
-/** VPN Tüneli (Windscribe / Proton WireGuard): Sosyal Erişim sekmesine aittir. */
+/** VPN Tüneli (Windscribe / Proton WireGuard): Sosyal Erişim açıkken onun, değilken Uygulamalar sekmesinindir. */
 const val VpnRoute = "social/vpn"
 /** "Bir sorun mu var?": Ayarlar sekmesine aittir. */
 const val HelpRoute = "settings/help"
@@ -42,7 +48,8 @@ const val HelpRoute = "settings/help"
 /** Bir rotanın dock/raydaki sekmesi; alt sayfalar ait oldukları sekmeyi gösterir. */
 fun tabRouteFor(route: String?): String = when (route) {
     null -> Dest.Home.route
-    SocialRoute, SocialAdvancedRoute, SocialDiagnosticsRoute, VpnRoute -> Dest.Social.route
+    SocialRoute, SocialAdvancedRoute, SocialDiagnosticsRoute -> Dest.Social.route
+    VpnRoute -> if (Features.SOCIAL_ACCESS) Dest.Social.route else Dest.Apps.route
     HelpRoute -> Dest.Settings.route
     else -> route
 }

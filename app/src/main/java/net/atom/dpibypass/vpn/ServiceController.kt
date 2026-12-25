@@ -10,17 +10,33 @@ import androidx.core.content.ContextCompat
  * garantisi tek yerde toplanır.
  */
 object ServiceController {
-    fun start(context: Context) = send(context, DpiVpnService.ACTION_START)
+    /** [visible]: komut, ekranda açık kalan uygulamadan geldi (bkz. [send]). */
+    fun start(context: Context, visible: Boolean = false) = send(context, DpiVpnService.ACTION_START, visible)
 
-    fun stop(context: Context) = send(context, DpiVpnService.ACTION_STOP)
+    fun stop(context: Context, visible: Boolean = false) = send(context, DpiVpnService.ACTION_STOP, visible)
 
     /** Kısa süre kapatır, süre bitince kendisi bağlanır. */
-    fun pause(context: Context) = send(context, DpiVpnService.ACTION_PAUSE)
+    fun pause(context: Context, visible: Boolean = false) = send(context, DpiVpnService.ACTION_PAUSE, visible)
 
     /** Yöntemi yeniden seçerek bağlanır. */
-    fun reconnect(context: Context) = send(context, DpiVpnService.ACTION_RECONNECT)
+    fun reconnect(context: Context, visible: Boolean = false) = send(context, DpiVpnService.ACTION_RECONNECT, visible)
 
-    private fun send(context: Context, action: String) {
-        ContextCompat.startForegroundService(context, Intent(context, DpiVpnService::class.java).setAction(action))
+    /**
+     * `startForegroundService`, servis birkaç saniyede ön plana geçemezse uygulamayı
+     * çökertir ("did not then call Service.startForeground"); çok yavaşlamış bir
+     * telefonda bu gerçekten oluyordu. Uygulama ekrandayken düz `startService`
+     * yeter ve süre sınırı yoktur. Arka plandan Android buna izin vermez.
+     */
+    private fun send(context: Context, action: String, visible: Boolean) {
+        val intent = Intent(context, DpiVpnService::class.java).setAction(action)
+        if (visible) {
+            try {
+                context.startService(intent)
+                return
+            } catch (e: IllegalStateException) {
+                // Uygulama tam bu sırada arka plana geçti.
+            }
+        }
+        ContextCompat.startForegroundService(context, intent)
     }
 }

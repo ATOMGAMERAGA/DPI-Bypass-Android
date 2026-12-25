@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -66,7 +65,10 @@ import net.atom.dpibypass.ui.AppViewModel
 import net.atom.dpibypass.ui.design.AppButton
 import net.atom.dpibypass.ui.design.AppCard
 import net.atom.dpibypass.ui.design.AppScreen
-import net.atom.dpibypass.ui.design.AppTextField
+import net.atom.dpibypass.ui.design.SavedTextField
+import net.atom.dpibypass.ui.design.WhileVisible
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import net.atom.dpibypass.ui.design.ButtonTone
 import net.atom.dpibypass.ui.design.ChoiceDialog
 import net.atom.dpibypass.ui.design.ListRow
@@ -78,7 +80,9 @@ import net.atom.dpibypass.ui.design.StatTile
 import net.atom.dpibypass.ui.design.SwitchRow
 import net.atom.dpibypass.ui.design.VSpace
 import net.atom.dpibypass.ui.help.LowLatencyRow
+import net.atom.dpibypass.ui.help.rememberBatteryLimited
 import net.atom.dpibypass.ui.help.requestBatteryExemption
+import net.atom.dpibypass.data.Features
 import net.atom.dpibypass.ui.social.SocialAccessEntry
 import net.atom.dpibypass.ui.update.UpdateBanner
 import net.atom.dpibypass.util.AppUsage
@@ -103,11 +107,7 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
     val vodafoneActive by viewModel.vodafoneModeActive.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val update by viewModel.update.collectAsStateWithLifecycle()
-    var batteryLimited by remember { mutableStateOf(!AppUsage.isIgnoringBatteryOptimizations(context)) }
-    LifecycleResumeEffect(Unit) {
-        batteryLimited = !AppUsage.isIgnoringBatteryOptimizations(context)
-        onPauseOrDispose { }
-    }
+    val batteryLimited = rememberBatteryLimited()
     var dohPickerOpen by remember { mutableStateOf(false) }
 
     AppScreen(
@@ -129,9 +129,11 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                 },
             )
         }
-        VSpace(12.dp)
-        // Sosyal Erişim kendi sayfasında: burada yalnızca durumu özetleyen tek satır.
-        SocialAccessEntry(viewModel, onOpen = onOpenSocial, onOpenExit = onOpenExit)
+        if (Features.SOCIAL_ACCESS) {
+            VSpace(12.dp)
+            // Sosyal Erişim kendi sayfasında: burada yalnızca durumu özetleyen tek satır.
+            SocialAccessEntry(viewModel, onOpen = onOpenSocial, onOpenExit = onOpenExit)
+        }
         // ---- Hızlı erişim ----
         SectionHeader("Hızlı erişim")
         AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -247,10 +249,12 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 VSpace(12.dp)
-                AppTextField(
+                SavedTextField(
                     value = settings.customDohUrl,
-                    onValueChange = viewModel::setCustomDohUrl,
+                    onSave = viewModel::setCustomDohUrl,
                     placeholder = "https://1.1.1.1/dns-query · dns.adguard.com · 9.9.9.9",
+                    modifier = Modifier.testTag("custom-dns"),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 )
                 VSpace(12.dp)
                 DnsEffectNote(
@@ -272,9 +276,9 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 VSpace(12.dp)
-                AppTextField(
+                SavedTextField(
                     value = settings.extraBlockedHosts,
-                    onValueChange = viewModel::setExtraBlockedHosts,
+                    onSave = viewModel::setExtraBlockedHosts,
                     placeholder = "discord.com, media.discordapp.net",
                     singleLine = false,
                 )
@@ -611,17 +615,21 @@ private fun UsageCard() {
     }
 }
 
+private var lastUsage = AppUsage.Snapshot(AppUsage.Traffic(0, 0), 0, -1, charging = false, unrestricted = true)
+
 /** İki saniyede bir tazelenen kaynak kullanımı anlık görüntüsü. */
 @Composable
 private fun rememberUsage(): AppUsage.Snapshot {
     val context = LocalContext.current
-    var snapshot by remember { mutableStateOf(AppUsage.snapshot(context)) }
-    LaunchedEffect(context) {
+    // Son okunan değer sekme değişince kaybolmaz; ekran boş kutucukla açılmaz.
+    var snapshot by remember { mutableStateOf(lastUsage) }
+    WhileVisible(context) {
         while (true) {
-            delay(2000)
-            // Pil/trafik/güç sorguları sistem servislerine bağlayıcı çağrısıdır;
-            // ana iş parçacığında iki saniyede bir yapılınca kaydırma takılıyordu.
+            // Pil/trafik/güç sorguları sistem servislerine bağlayıcı çağrısıdır; ana
+            // iş parçacığında yapılınca sekme geçişi ve kaydırma takılıyordu.
             snapshot = withContext(Dispatchers.IO) { AppUsage.snapshot(context) }
+            lastUsage = snapshot
+            delay(2000)
         }
     }
     return snapshot

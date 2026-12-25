@@ -1,5 +1,6 @@
 package net.atom.dpibypass.engine
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -29,6 +30,10 @@ class ByeDpiProxy {
     // eskiden durdurma "çalışmıyor" diye reddediliyor, sonra kurulan döngü
     // kimse durdurmadığı için sonsuza dek bekliyordu (test ekranı donuyordu).
     private var stopRequested = false
+    private val listening = CompletableDeferred<Boolean>()
+
+    /** Motor bağlantı kabul etmeye hazır olunca true; hiç açılamadıysa (dolu kapı, bozuk argüman) false. */
+    suspend fun awaitListening(): Boolean = listening.await()
 
     /**
      * Verilen ByeDPI argümanlarıyla dinleme soketini kurar ve olay döngüsünü
@@ -40,7 +45,13 @@ class ByeDpiProxy {
      * @return 0 başarı; <0 hata kodu
      */
     suspend fun startProxy(args: Array<String>): Int {
-        val socketFd = createSocket(args)
+        val socketFd = try {
+            createSocket(args)
+        } finally {
+            // Hata fırlasa da bekleyen kalmasın; başarıda aşağıda true olur.
+            if (fd < 0) listening.complete(false)
+        }
+        listening.complete(socketFd >= 0)
         if (socketFd < 0) {
             return -1
         }

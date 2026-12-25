@@ -1,5 +1,12 @@
 package net.atom.dpibypass.ui
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
+import net.atom.dpibypass.R
+import android.widget.Toast
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -70,6 +78,8 @@ import net.atom.dpibypass.ui.nav.VpnRoute
 import net.atom.dpibypass.ui.vpn.VpnConflictDialog
 import net.atom.dpibypass.ui.vpn.VpnTunnelScreen
 import net.atom.dpibypass.ui.nav.showsDock
+import net.atom.dpibypass.ui.nav.tabRouteFor
+import net.atom.dpibypass.data.Features
 import androidx.navigation.compose.currentBackStackEntryAsState
 import net.atom.dpibypass.ui.onboarding.OnboardingOverlay
 import net.atom.dpibypass.ui.settings.SettingsScreen
@@ -95,7 +105,9 @@ class MainActivity : ComponentActivity() {
             // Sonuç rehbere de bildirilir: ret ayrı bir düzeltme adımıyla gösterilir.
             viewModel.onVpnPermissionResult(result.resultCode == RESULT_OK)
             if (result.resultCode == RESULT_OK) {
-                ServiceController.start(this)
+                ServiceController.start(this, visible = true)
+            } else {
+                Toast.makeText(this, R.string.vpn_permission_denied, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -103,9 +115,17 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        maybeRequestNotificationPermission()
-
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) {
+            maybeRequestNotificationPermission()
+            handle(intent)
+        }
+        lifecycleScope.launch {
+            viewModel.saveError.collect {
+                if (it == null) return@collect
+                Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
+                viewModel.clearSaveError()
+            }
+        }
         lifecycleScope.launch {
             viewModel.connectionState.collect { ShortcutActivity.publish(this@MainActivity, it == ConnectionState.Connected) }
         }
@@ -128,7 +148,7 @@ class MainActivity : ComponentActivity() {
                         onConnect = { connect() },
                         onConnectAnyway = { connect(force = true) },
                         onDisconnect = ::disconnect,
-                        onPause = { ServiceController.pause(this) },
+                        onPause = { ServiceController.pause(this, visible = true) },
                         onRequestTile = ::requestQuickTile,
                         discordInstalled = discordInstalled,
                         updateActions = updateActions,
@@ -177,14 +197,14 @@ class MainActivity : ComponentActivity() {
         val prepare = VpnService.prepare(this)
         viewModel.clearVpnPermissionDenied()
         if (prepare != null) {
-            vpnPermissionLauncher.launch(prepare)
+            runCatching { vpnPermissionLauncher.launch(prepare) }.onFailure { viewModel.onVpnPermissionResult(false) }
         } else {
-            ServiceController.start(this)
+            ServiceController.start(this, visible = true)
         }
     }
 
     private fun disconnect() {
-        ServiceController.stop(this)
+        ServiceController.stop(this, visible = true)
     }
 
     /** Hızlı Panel kısayolunu (Android 13+ sistem onayıyla) ekle. */
@@ -239,7 +259,7 @@ private fun AppRoot(
     // Ekran geçişi: derinlik ekseni. Giren ekran hafifçe büyüyerek ve aşağıdan
     // gelerek yerleşir, çıkan ekran öne doğru büyüyüp solar. Yatay kaydırma
     // seçilmedi, çünkü dock sekmelerinin sırası hiyerarşik bir yol değildir.
-    val enter = if (settings.reduceMotion) EnterTransition.None else fadeIn(tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate)) +
+    val enter = remember(settings.reduceMotion) { if (settings.reduceMotion) EnterTransition.None else fadeIn(tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate)) +
         scaleIn(
             initialScale = 0.965f,
             animationSpec = tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate),
@@ -248,11 +268,13 @@ private fun AppRoot(
             animationSpec = tween(Motion.SCREEN_ENTER_MS, easing = Motion.EmphasizedDecelerate),
             initialOffsetY = { it / 22 },
         )
-    val exit = if (settings.reduceMotion) ExitTransition.None else fadeOut(tween(Motion.SCREEN_EXIT_MS, easing = Motion.EmphasizedAccelerate)) +
+    }
+    val exit = remember(settings.reduceMotion) { if (settings.reduceMotion) ExitTransition.None else fadeOut(tween(Motion.SCREEN_EXIT_MS, easing = Motion.EmphasizedAccelerate)) +
         scaleOut(
             targetScale = 1.03f,
             animationSpec = tween(Motion.SCREEN_EXIT_MS, easing = Motion.EmphasizedAccelerate),
         )
+    }
 
     // Zemin, bağlantı durumunun rengini alır: uygulama bir bütün olarak durum
     // değiştirir, sadece bir düğme değil.
@@ -325,7 +347,9 @@ private fun AppRoot(
             NavHost(
                 navController = navController,
                 startDestination = Dest.Home.route,
-                modifier = if (tablet) Modifier.padding(start = 88.dp) else Modifier,
+                // Yatay tutunca kamera deliği ve yandaki gezinme düğmeleri içeriğin üstüne binmesin.
+                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .padding(start = if (tablet) 88.dp else 0.dp),
                 enterTransition = { enter },
                 exitTransition = { exit },
                 popEnterTransition = { enter },
@@ -346,20 +370,12 @@ private fun AppRoot(
                         onPause = onPause,
                     )
                 }
-                composable(Dest.Social.route) {
-                    SocialExitScreen(
-                        viewModel = viewModel,
-                        onConnect = onConnect,
-                        onOpenGuide = { navController.navigate(SocialRoute) { launchSingleTop = true } },
-                        onOpenVpn = { navController.navigate(VpnRoute) { launchSingleTop = true } },
-                    )
-                }
                 composable(Dest.Mode.route) { ModeScreen(viewModel) }
                 composable(Dest.Apps.route) { AppsScreen(viewModel, onOpenVpn = { navController.navigate(VpnRoute) { launchSingleTop = true } }) }
                 composable(VpnRoute) {
                     VpnTunnelScreen(
                         viewModel = viewModel,
-                        onBack = { if (!navController.popBackStack()) navController.navigate(Dest.Social.route) },
+                        onBack = { if (!navController.popBackStack()) navController.navigate(tabRouteFor(VpnRoute)) },
                         onConnect = onConnect,
                         onOpenApps = {
                             navController.navigate(Dest.Apps.route) {
@@ -389,30 +405,46 @@ private fun AppRoot(
                         launchSingleTop = true
                     }
                 }
-                composable(SocialRoute) {
-                    SocialGuideScreen(
-                        viewModel = viewModel,
-                        onClose = { navController.popBackStack() },
-                        onOpenHome = { openTab(Dest.Home.route) },
-                        onOpenAdvanced = { navController.navigate(SocialAdvancedRoute) { launchSingleTop = true } },
-                        onOpenDiagnostics = { navController.navigate(SocialDiagnosticsRoute) { launchSingleTop = true } },
-                        onConnect = onConnect,
-                    )
+                if (Features.SOCIAL_ACCESS) {
+                    composable(Dest.Social.route) {
+                        SocialExitScreen(
+                            viewModel = viewModel,
+                            onConnect = onConnect,
+                            onOpenGuide = { navController.navigate(SocialRoute) { launchSingleTop = true } },
+                            onOpenVpn = { navController.navigate(VpnRoute) { launchSingleTop = true } },
+                        )
+                    }
+                    composable(SocialRoute) {
+                        SocialGuideScreen(
+                            viewModel = viewModel,
+                            onClose = { navController.popBackStack() },
+                            onOpenHome = { openTab(Dest.Home.route) },
+                            onOpenAdvanced = { navController.navigate(SocialAdvancedRoute) { launchSingleTop = true } },
+                            onOpenDiagnostics = { navController.navigate(SocialDiagnosticsRoute) { launchSingleTop = true } },
+                            onConnect = onConnect,
+                        )
+                    }
+                    composable(SocialAdvancedRoute) {
+                        SocialAdvancedScreen(
+                            viewModel = viewModel,
+                            onBack = { navController.popBackStack() },
+                            onOpenDiagnostics = { navController.navigate(SocialDiagnosticsRoute) { launchSingleTop = true } },
+                            onOpenSettings = { openTab(Dest.Settings.route) },
+                            onOpenApps = { openTab(Dest.Apps.route) },
+                        )
+                    }
+                    composable(SocialDiagnosticsRoute) {
+                        SocialDiagnosticsScreen(onBack = { navController.popBackStack() })
+                    }
+                } else {
+                    // Güncellemeden önce bu sayfalardan biri açık kaldıysa kayıtlı gezinme
+                    // geri yüklenirken rota aranır; bulunamazsa uygulama çöker.
+                    for (route in listOf(Dest.Social.route, SocialRoute, SocialAdvancedRoute, SocialDiagnosticsRoute)) {
+                        composable(route) { LaunchedEffect(Unit) { openTab(Dest.Home.route) } }
+                    }
                 }
                 composable(HelpRoute) {
                     HelpScreen(viewModel, onBack = { if (!navController.popBackStack()) openTab(Dest.Settings.route) })
-                }
-                composable(SocialAdvancedRoute) {
-                    SocialAdvancedScreen(
-                        viewModel = viewModel,
-                        onBack = { navController.popBackStack() },
-                        onOpenDiagnostics = { navController.navigate(SocialDiagnosticsRoute) { launchSingleTop = true } },
-                        onOpenSettings = { openTab(Dest.Settings.route) },
-                        onOpenApps = { openTab(Dest.Apps.route) },
-                    )
-                }
-                composable(SocialDiagnosticsRoute) {
-                    SocialDiagnosticsScreen(onBack = { navController.popBackStack() })
                 }
             }
         }

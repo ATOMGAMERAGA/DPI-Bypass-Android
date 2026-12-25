@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.mode
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -61,7 +62,7 @@ import net.atom.dpibypass.ui.AppViewModel
 import net.atom.dpibypass.ui.design.AppButton
 import net.atom.dpibypass.ui.design.AppCard
 import net.atom.dpibypass.ui.design.AppScreen
-import net.atom.dpibypass.ui.design.AppTextField
+import net.atom.dpibypass.ui.design.SavedTextField
 import net.atom.dpibypass.ui.design.ButtonTone
 import net.atom.dpibypass.ui.design.CardTone
 import net.atom.dpibypass.ui.design.ChoiceDialog
@@ -95,6 +96,7 @@ fun ModeScreen(viewModel: AppViewModel) {
     val results by viewModel.testResults.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
     val winner by viewModel.testWinner.collectAsStateWithLifecycle()
+    val testFailed by viewModel.testFailed.collectAsStateWithLifecycle()
     val canTest by viewModel.canRunTest.collectAsStateWithLifecycle()
 
     var ispPickerOpen by remember { mutableStateOf(false) }
@@ -187,9 +189,9 @@ fun ModeScreen(viewModel: AppViewModel) {
                         Column {
                             RowDivider()
                             Box(Modifier.padding(16.dp)) {
-                                AppTextField(
+                                SavedTextField(
                                     value = settings.advancedArgs,
-                                    onValueChange = viewModel::setAdvancedArgs,
+                                    onSave = viewModel::setAdvancedArgs,
                                     placeholder = "--split 2 --disorder 3 --fake -1 --ttl 5",
                                     singleLine = false,
                                     monospace = true,
@@ -212,6 +214,7 @@ fun ModeScreen(viewModel: AppViewModel) {
             canTest = canTest,
             results = results,
             winner = winner,
+            failed = testFailed,
             onStart = viewModel::runStrategyTest,
         )
     }
@@ -307,8 +310,12 @@ private fun LiveTestCard(
     canTest: Boolean,
     results: List<StrategyTestResult>,
     winner: StrategyTestResult?,
+    failed: Boolean,
     onStart: () -> Unit,
 ) {
+    // Yeni testte kart kapanırken eski kazanan görünür kalır; yoksa bir an "null" yazıyordu.
+    var shownWinner by remember { mutableStateOf(winner) }
+    if (winner != null) shownWinner = winner
     val stateColors = LocalStateColors.current
     val done = results.count { it.state != StrategyTestResult.State.Pending && it.state != StrategyTestResult.State.Testing }
     val total = results.size.coerceAtLeast(1)
@@ -399,6 +406,16 @@ private fun LiveTestCard(
                 }
             }
 
+            if (failed && !testing) {
+                VSpace(12.dp)
+                Text(
+                    text = "Hiçbir strateji çalışmadı. İnternet bağlantınızı denetleyin; bağlantı varsa Ayarlar'dan başka bir DNS seçip yeniden deneyin.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("test-failed"),
+                )
+            }
+
             AnimatedVisibility(
                 visible = winner != null,
                 enter = expandVertically(Motion.spatialDefault()) + fadeIn(Motion.effectsDefault()) +
@@ -420,13 +437,13 @@ private fun LiveTestCard(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = "Kazanan: ${winner?.strategy?.id} · ${winner?.strategy?.name}",
+                                    text = "Kazanan: ${shownWinner?.strategy?.id} · ${shownWinner?.strategy?.name}",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "${winner?.let { net.atom.dpibypass.strategy.StrategyScore.coverageLabel(it) } ?: ""} · en yavaş TLS el sıkışması ${winner?.latencyMs ?: "?"} ms" +
-                                        (if (winner?.fullCoverage == false) " — tam kapsama değil." else "") + " Bu strateji kaydedildi.",
+                                    text = "${shownWinner?.let { net.atom.dpibypass.strategy.StrategyScore.coverageLabel(it) } ?: ""} · en yavaş TLS el sıkışması ${shownWinner?.latencyMs ?: "?"} ms" +
+                                        (if (shownWinner?.fullCoverage == false) " — tam kapsama değil." else "") + " Bu strateji kaydedildi.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

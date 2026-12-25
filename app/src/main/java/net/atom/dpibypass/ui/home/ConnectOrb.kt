@@ -3,8 +3,9 @@ package net.atom.dpibypass.ui.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,8 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,7 +45,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +89,7 @@ private const val RING_DRAW_MS = 1100
 private const val WAVES_MS = 1700
 private const val WAVES = 3
 private const val WAVE_GAP = 0.35f
+private const val BREATH_STEPS = 36
 
 @Composable
 fun ConnectOrb(
@@ -110,23 +114,20 @@ fun ConnectOrb(
         label = "orbAccent",
     )
 
-    val transition = rememberInfiniteTransition(label = "orb")
     // Nefes: ışıma yoğunluğu yavaşça artıp azalır. Bağlıyken daha canlı, boştayken
-    // neredeyse durgun — uygulama "yaşıyor" ama dikkat çalmıyor.
-    val breath by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (animated) 1f else 0f,
-        animationSpec = infiniteRepeatable(tween(Motion.BREATH_MS), RepeatMode.Reverse),
-        label = "orbBreath",
-    )
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (animated) 360f else 0f,
-        animationSpec = infiniteRepeatable(
-            tween(if (busy) Motion.SWEEP_MS else 14_000, easing = LinearEasing),
-        ),
-        label = "orbSpin",
-    )
+    // neredeyse durgun — uygulama "yaşıyor" ama dikkat çalmıyor. Saniyede ~15 adımla
+    // değişir (zemin gibi): göz ayırt etmez, adımlar arasında hiç kare istenmez.
+    var breath by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(animated) {
+        var step = 0
+        while (animated) {
+            withInfiniteAnimationFrameMillis { }
+            step = (step + 1) % (2 * BREATH_STEPS)
+            val t = (if (step <= BREATH_STEPS) step else 2 * BREATH_STEPS - step) / BREATH_STEPS.toFloat()
+            breath = FastOutSlowInEasing.transform(t)
+            delay(Motion.BREATH_MS / BREATH_STEPS - 16L)
+        }
+    }
 
     // Halka doluluğu duruma göre yay ile değişir: yay 0 → 360 arasında akar,
     // "birden belirdi" hissi olmaz.
@@ -139,6 +140,23 @@ fun ConnectOrb(
         animationSpec = Motion.spatialSlow(),
         label = "orbSweep",
     )
+
+    // Dönecek bir yay yokken (bağlı değilken) saat de çalışmaz; kapanan halka ise
+    // kaybolana dek dönmeyi sürdürür.
+    val ringVisible by remember { derivedStateOf { ringSweep.value > 0.5f } }
+    val transition = rememberInfiniteTransition(label = "orb")
+    val spin = if (animated && (busy || connected || failed || ringVisible)) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                tween(if (busy) Motion.SWEEP_MS else 14_000, easing = LinearEasing),
+            ),
+            label = "orbSpin",
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
 
     // İç yüzeyin dolması: cam → dolu gradyan geçişi tek bir yayla sürülür.
     val fill = animateFloatAsState(
@@ -250,8 +268,22 @@ fun ConnectOrb(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round),
             )
 
-            // 4) Durum halkası. Bağlanırken dönen yay; bağlanınca tepeden başlayıp
-            // tamamlanan halka, sonra üstünde yavaşça dolaşan parıltı.
+        }
+
+        // 4) Durum halkası. Bağlanırken dönen yay; bağlanınca tepeden başlayıp
+        // tamamlanan halka, sonra üstünde yavaşça dolaşan parıltı. Kendi katmanında
+        // durur: dönüş yalnızca katmanın açısıdır, hiçbir şey yeniden çizilmez.
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = if (connected && drawn.value < 1f) 0f else spin.value },
+        ) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val strokePx = 9.dp.toPx()
+            val inset = RING_INSET.toPx()
+            val diameter = size.minDimension - inset * 2f
+            val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+            val arcSize = Size(diameter, diameter)
             val d = drawn.value
             // Halka kapanırken parıltı yavaşça belirir.
             val shine = if (connected) ((d - 0.85f) / 0.15f).coerceIn(0f, 1f) else 1f
@@ -268,26 +300,24 @@ fun ConnectOrb(
             }
             val sweep = if (connected) 360f * d * (if (shine > 0f) 1f else 0f) else ringSweep.value
             if (sweep > 0.5f) {
-                rotate(degrees = if (connected && d < 1f) 0f else spin, pivot = center) {
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.15f),
-                                accent,
-                                accent.copy(alpha = 0.95f),
-                                accent.copy(alpha = 0.15f),
-                            ),
-                            center = center,
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.15f),
+                            accent,
+                            accent.copy(alpha = 0.95f),
+                            accent.copy(alpha = 0.15f),
                         ),
-                        startAngle = -90f,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        alpha = shine,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                }
+                        center = center,
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    alpha = shine,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
             }
         }
 
@@ -322,7 +352,7 @@ fun ConnectOrb(
                 state = state,
                 uptimeText = uptimeText,
                 onColor = contentColor,
-                spin = { spin },
+                spin = { spin.value },
                 busy = busy,
             )
         }

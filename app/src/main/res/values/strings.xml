@@ -19,6 +19,7 @@
     <string name="updated_text">Açmak için dokun.</string>
 
     <!-- Durum -->
+    <string name="vpn_permission_denied">VPN izni verilmedi; bağlanılamadı.</string>
     <string name="status_connecting">Bağlanıyor…</string>
     <string name="status_connected">Bağlı</string>
     <string name="status_paused">Duraklatıldı · %1$d dk sonra kendisi bağlanır</string>

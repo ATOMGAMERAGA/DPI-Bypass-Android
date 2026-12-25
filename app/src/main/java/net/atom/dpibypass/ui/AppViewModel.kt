@@ -1,9 +1,17 @@
 package net.atom.dpibypass.ui
 
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import net.atom.dpibypass.isp.networkChanges
+import net.atom.dpibypass.util.searchKey
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filter
@@ -40,7 +48,7 @@ import net.atom.dpibypass.strategy.StrategyTestResult
 import net.atom.dpibypass.strategy.StrategyTester
 import net.atom.dpibypass.update.UpdateCenter
 import net.atom.dpibypass.update.UpdateState
-import net.atom.dpibypass.vpn.DpiVpnService
+import net.atom.dpibypass.engine.LocalPorts
 import net.atom.dpibypass.vpn.ServiceController
 import net.atom.dpibypass.vpn.VpnState
 
@@ -49,7 +57,10 @@ data class AppEntry(
     val packageName: String,
     val label: String,
     val system: Boolean,
-)
+) {
+    /** Arama ve sıralama anahtarı; liste arka planda kurulurken bir kez hesaplanır. */
+    val sortKey: String = label.searchKey()
+}
 
 /**
  * O an gerçekten bağlı olunan ağın özeti. [isp] çözülene kadar null'dır; ASN
@@ -103,10 +114,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     private val _testing = MutableStateFlow(false)
     val testing: StateFlow<Boolean> = _testing.asStateFlow()
 
+    /** Son test sonuna kadar sürdü ama hiçbir yöntem çalışmadı. */
+    private val _testFailed = MutableStateFlow(false)
+    val testFailed: StateFlow<Boolean> = _testFailed.asStateFlow()
+
     private val _testWinner = MutableStateFlow<StrategyTestResult?>(null)
     val testWinner: StateFlow<StrategyTestResult?> = _testWinner.asStateFlow()
 
     // ---- yüklü uygulamalar ----
+    private var appsJob: Job? = null
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
 
@@ -177,14 +193,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         viewModelScope.launch {
             try {
                 val s = settings.value
-                val doh = DohResolver(s.effectiveDohUrl())
+                val doh = DohResolver.of(s)
                 val connected = connectionState.value == ConnectionState.Connected
                 _health.value = HealthCheck(
                     transport = IspDetector(getApplication<Application>())::activeTransport,
                     resolve = doh::resolve,
-                    throughEngine = if (!connected) null else { ip, host -> Socks5TestClient.testTls(DpiVpnService.PROXY_PORT, ip, host) },
+                    throughEngine = if (!connected) null else { ip, host -> Socks5TestClient.testTls(LocalPorts.proxy, ip, host) },
                     hosts = (StrategyTester.DEFAULT_BLOCKED_HOSTS + extraHosts(s)).distinct().take(6),
                 ).run()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("AppViewModel", "Denetim yarıda kaldı: ${e.message}")
             } finally {
                 _healthRunning.value = false
             }
@@ -197,7 +217,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         repo.setAdvancedEnabled(false)
         repo.setOperationMode(OperationMode.Auto)
         _health.value = null
-        if (connectionState.value == ConnectionState.Connected) ServiceController.reconnect(getApplication<Application>())
+        if (connectionState.value == ConnectionState.Connected) ServiceController.reconnect(getApplication<Application>(), visible = true)
     }
 
     private val _speed = MutableStateFlow<SpeedResult?>(null)
@@ -208,7 +228,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         if (speedJob?.isActive == true) return
         speedJob = viewModelScope.launch {
             val connected = connectionState.value == ConnectionState.Connected
-            SpeedTest(proxyPort = if (connected) DpiVpnService.PROXY_PORT else null).run { _speed.value = it }
+            SpeedTest(proxyPort = if (connected) LocalPorts.proxy else null).run { _speed.value = it }
         }
     }
 
@@ -217,7 +237,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         net.atom.dpibypass.ui.social.SocialGuideHost.attach(this)
         // Bağlam akışı hemen başlasın: rehber ilk açılışı okurken null görmesin.
         routeContext.value
-        refreshNetwork()
+        // Wi-Fi ↔ mobil geçişinde Durum ekranı açıkken de gösterilen ağ yenilenir.
+        viewModelScope.launch {
+            networkChanges(app).catch { }.onStart { emit(Unit) }.collectLatest {
+                delay(NETWORK_SETTLE_MS)
+                refreshNetwork()
+            }
+        }
         // Sosyal Erişim açık/kapalı durumu, kaydedilmiş GERÇEK değerden izlenir.
         // `settings` StateFlow'u DataStore okunana kadar varsayılan `Settings()`
         // (kapalı) yayınlar; eskiden ekran bu ilk değeri görüp süren bir denemeyi
@@ -231,6 +257,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         }
     }
 
+    private var networkRefresh: Job? = null
+
     /**
      * Aktif ağı yeniden çözer. Taşıyıcı (Wi-Fi / mobil) anında bilinir ve hemen
      * yayınlanır; ISS adı ağ üzerinden geldiği için arkadan tamamlanır. Böylece
@@ -238,10 +266,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
      */
     fun refreshNetwork() {
         val detector = IspDetector(getApplication<Application>())
-        val transport = detector.activeTransport()
-        _network.value = NetworkInfo(transport = transport, isp = null, resolving = true)
-        launch {
+        // Önceki ağın geç gelen sağlayıcı adı yenisinin üstüne yazılmasın.
+        networkRefresh?.cancel()
+        networkRefresh = viewModelScope.launch {
+            // Sistem servisine soru: ana iş parçacığında sorulunca ana ekranın açılışı takılıyordu.
+            val transport = withContext(Dispatchers.IO) { runCatching { detector.activeTransport() }.getOrDefault(Transport.Unknown) }
+            _network.value = NetworkInfo(transport = transport, isp = null, resolving = true)
             val isp = runCatching { detector.bestGuess() }.getOrNull()
+            ensureActive()
             _network.value = NetworkInfo(transport = transport, isp = isp, resolving = false)
         }
     }
@@ -249,7 +281,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     // ---- ayar setter'ları ----
     fun setOperationMode(mode: OperationMode) = launch { repo.setOperationMode(mode) }
     fun setSelectedIsp(isp: Isp) = launch { repo.setSelectedIsp(isp) }
-    fun setSelectedStrategy(id: String) = launch { repo.setSelectedStrategy(id) }
+    /** Hazır strateji seçmek serbest argümanı bırakır; açık kalırsa seçilen hiç uygulanmazdı. */
+    fun setSelectedStrategy(id: String) = launch {
+        repo.setSelectedStrategy(id)
+        repo.setAdvancedEnabled(false)
+    }
     fun setAdvancedEnabled(v: Boolean) = launch { repo.setAdvancedEnabled(v) }
     fun setAdvancedArgs(v: String) = launch { repo.setAdvancedArgs(v) }
     fun setDohProvider(p: DohProvider) = launch { repo.setDohProvider(p) }
@@ -393,17 +429,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         if (_vpnChecking.value) return
         _vpnChecking.value = true
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) { runCatching {
                 val engine = net.atom.dpibypass.wg.WgEngine
-                val doh = settings.value.effectiveDohUrl()
-                val err = engine.acquire(engine.OWNER_TEST, config) { host -> DohResolver(doh).resolve(host) }
+                val doh = DohResolver.of(settings.value)
+                val err = engine.acquire(engine.OWNER_TEST, config) { host -> doh.resolve(host) }
                 try {
                     if (err != null) net.atom.dpibypass.social.ExitProbe.Result(false, error = err)
                     else net.atom.dpibypass.social.ExitProbe.check(engine.server, timeoutMs = 15_000)
                 } finally {
                     if (err == null) engine.release(engine.OWNER_TEST)
                 }
-            }
+            }.getOrElse { net.atom.dpibypass.social.ExitProbe.Result(false, error = it.message ?: "error") } }
             net.atom.dpibypass.wg.WgEngine.probed(result)
             _vpnChecking.value = false
         }
@@ -515,10 +551,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         val token = EngineOwnership.tryAcquire(EngineOwnership.Owner.STRATEGY_TEST) { testJob?.cancel() } ?: return
         _testing.value = true
         _testWinner.value = null
+        _testFailed.value = false
         testJob = viewModelScope.launch {
             try {
                 val s = settings.value
-                val doh = DohResolver(s.effectiveDohUrl())
+                val doh = DohResolver.of(s)
                 val tester = StrategyTester(viewModelScope, doh, s.vodafoneUnlimitedMode)
                 val detector = IspDetector(getApplication<Application>())
                 // Testin sıralaması da gerçek ağa göre yapılır: ev Wi-Fi'ında
@@ -542,6 +579,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
                     timeoutMs = StrategyTester.DEFAULT_TIMEOUT_MS,
                 )
                 mirror.cancel()
+                _testResults.value = tester.results.value
+                _testFailed.value = best == null
                 if (best != null) {
                     repo.setSelectedStrategy(best.first.id)
                     repo.saveNetworkProfile(
@@ -561,10 +600,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
         }
     }
 
+    /** Her açılışta yeniden okunur ki yeni kurulan ya da kaldırılan uygulamalar listede doğru görünsün. */
     fun loadInstalledApps() {
-        if (_apps.value.isNotEmpty()) return
-        launch {
-            val list = withContext(Dispatchers.IO) {
+        if (appsJob?.isActive == true) return
+        appsJob = viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { runCatching {
                 val pm = getApplication<Application>().packageManager
                 val self = getApplication<Application>().packageName
                 pm.getInstalledApplications(0)
@@ -579,10 +619,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
                             system = (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
                         )
                     }
-                    .sortedWith(compareBy({ it.system }, { it.label.lowercase() }))
+                    .sortedWith(compareBy({ it.system }, { it.sortKey }))
                     .toList()
-            }
-            _apps.value = list
+            }.getOrNull() }
+            if (list != null) _apps.value = list
         }
     }
 
@@ -605,5 +645,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
 
     companion object {
         const val DISCORD_PACKAGE = "com.discord"
+        private const val NETWORK_SETTLE_MS = 250L
     }
 }

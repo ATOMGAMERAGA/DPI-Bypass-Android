@@ -1,5 +1,8 @@
 package net.atom.dpibypass.ui.vpn
 
+import net.atom.dpibypass.ui.design.WhileVisible
+import androidx.compose.runtime.saveable.rememberSaveable
+import net.atom.dpibypass.util.searchKey
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -62,6 +65,7 @@ import net.atom.dpibypass.data.AppFilterMode
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.data.Settings
 import net.atom.dpibypass.social.Countries
+import net.atom.dpibypass.data.Features
 import net.atom.dpibypass.social.ExitProbe
 import net.atom.dpibypass.ui.AppEntry
 import net.atom.dpibypass.ui.AppViewModel
@@ -127,10 +131,10 @@ object VpnView {
 
     /** Uygulama listesi: VPN'e seçilenler başta; arama yoksa sistem uygulamaları gizlenir. */
     fun visibleApps(apps: List<AppEntry>, selected: Set<String>, query: String, limit: Int = 60): List<AppEntry> {
-        val q = query.trim().lowercase()
+        val q = query.searchKey()
         val base = if (q.isEmpty()) apps.filter { !it.system || it.packageName in selected }
-        else apps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
-        return base.sortedWith(compareByDescending<AppEntry> { it.packageName in selected }.thenBy { it.label.lowercase() }).take(limit)
+        else apps.filter { it.sortKey.contains(q) || it.packageName.lowercase().contains(q) }
+        return base.sortedWith(compareByDescending<AppEntry> { it.packageName in selected }.thenBy { it.sortKey }).take(limit)
     }
 
     fun formatBytes(n: Long): String = when {
@@ -155,7 +159,7 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
     val haptics = rememberHaptics()
 
     LaunchedEffect(Unit) { viewModel.loadInstalledApps() }
-    LaunchedEffect(Unit) {
+    WhileVisible {
         while (true) {
             viewModel.refreshVpnStatus()
             delay(3_000)
@@ -165,11 +169,11 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
         uri?.let(viewModel::importVpnConfig)
     }
 
-    val config = WireGuardConfig.parseOrNull(settings.vpnConfig)
+    val config = remember(settings.vpnConfig) { WireGuardConfig.parseOrNull(settings.vpnConfig) }
     val headline = VpnView.headline(settings, viewModel.vpnBridgeAvailable, connection, status, probe)
     var pasteOpen by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     AppScreen(
         title = "VPN Tüneli",
@@ -324,7 +328,7 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 AppTextField(value = query, onValueChange = { query = it }, placeholder = "Uygulama ara", leadingIcon = Icons.Rounded.Search)
-                val visible = VpnView.visibleApps(apps, settings.vpnApps, query)
+                val visible = remember(apps, settings.vpnApps, query) { VpnView.visibleApps(apps, settings.vpnApps, query) }
                 if (apps.isEmpty()) {
                     Text("Uygulamalar yükleniyor…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -357,8 +361,8 @@ fun VpnTunnelScreen(viewModel: AppViewModel, onBack: () -> Unit, onConnect: () -
         }
 
         // ---- Sosyal Erişim ----
-        SectionHeader("Sosyal Erişim")
-        AppCard(modifier = Modifier.fillMaxWidth()) {
+        if (Features.SOCIAL_ACCESS) SectionHeader("Sosyal Erişim")
+        if (Features.SOCIAL_ACCESS) AppCard(modifier = Modifier.fillMaxWidth()) {
             SwitchRow(
                 title = "Sosyal platformları da VPN'den çıkar",
                 subtitle = "Sosyal Erişim'de seçili platformlar (Instagram, X, TikTok…) hangi uygulamadan ya da tarayıcıdan açılırsa " +
@@ -472,7 +476,8 @@ private fun VpnHero(
         VpnHeadline.NO_ENGINE -> H("Bu derlemede yok", "WireGuard motoru bu APK'ya girmemiş. GitHub Releases'teki resmî sürümü kur.", scheme.error, Icons.Rounded.ErrorOutline)
         VpnHeadline.NEED_CONFIG -> H("Yapılandırma gerekli", "Proton VPN (ücretsiz) ya da Windscribe'dan WireGuard dosyasını al ve aşağıdan ekle.", scheme.primary, Icons.Rounded.VpnKey)
         VpnHeadline.OFF -> H("Kapalı", "$provider eklendi ama kapalı. Aç: seçtiğin uygulamalar VPN'den gitsin.", scheme.onSurfaceVariant, Icons.Rounded.VpnKey)
-        VpnHeadline.NEED_ROUTES -> H("Uygulama seç", "VPN'den geçecek uygulamaları 3. adımda seç ya da Sosyal Erişim platformlarını VPN'e bağla.", scheme.primary, Icons.Rounded.Apps)
+        VpnHeadline.NEED_ROUTES -> H("Uygulama seç", "VPN'den geçecek uygulamaları 3. adımda seç" +
+            (if (Features.SOCIAL_ACCESS) " ya da Sosyal Erişim platformlarını VPN'e bağla." else "."), scheme.primary, Icons.Rounded.Apps)
         VpnHeadline.NEED_CONNECT -> H(
             if (connection == ConnectionState.Connecting || connection == ConnectionState.Testing) "Bağlanıyor…" else "Hazır — bağlanayım mı?",
             "DPI Bypass kapalı. Bağlanınca $provider, DPI motoruyla birlikte tek tünelde açılır.", scheme.primary, Icons.Rounded.Shield,

@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import net.atom.dpibypass.ui.MainActivity
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import net.atom.dpibypass.data.Features
 import net.atom.dpibypass.data.SettingsRepository
 import org.junit.Before
 import org.junit.Rule
@@ -35,6 +36,12 @@ class SocialGuideDeviceTest {
     @Test fun settingsEntryOpensGuideAndCloseReturns() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Ayarlar").performClick()
+        if (!Features.SOCIAL_ACCESS) {
+            // Özellik arayüzden kaldırıldı: giriş hiç görünmemeli.
+            compose.waitForIdle()
+            compose.onNodeWithTag("social-entry").assertDoesNotExist()
+            return
+        }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("social-entry").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("social-entry").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("guide-page").fetchSemanticsNodes().isNotEmpty() }

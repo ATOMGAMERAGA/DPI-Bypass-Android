@@ -1,5 +1,12 @@
 package net.atom.dpibypass.ui.onboarding
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -142,7 +149,8 @@ fun OnboardingOverlay(
         }
     }
 
-    var index by remember { mutableStateOf(0) }
+    var index by rememberSaveable { mutableStateOf(0) }
+    BackHandler(enabled = index > 0) { index-- }
     val step = steps[index.coerceIn(0, steps.lastIndex)]
 
     fun advance() {
@@ -158,7 +166,8 @@ fun OnboardingOverlay(
                 indication = null,
             ) {}
             .background(Color.Black.copy(alpha = 0.58f))
-            .padding(horizontal = 24.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
@@ -210,7 +219,8 @@ private fun OnboardingCard(
         borderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
     ) {
         Column(
-            modifier = Modifier.padding(26.dp),
+            // Büyük yazıda ya da yatay telefonda düğmeler ekranın dışında kalmasın.
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (step.showLogo) {

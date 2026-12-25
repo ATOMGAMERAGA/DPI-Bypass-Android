@@ -193,10 +193,20 @@ fun AmbientBackground(
     // Hz) yeniden çizmek gözle ayırt edilemez ama ekrandaki her cam yüzeyin
     // bulanıklığını da her karede yeniden hesaplatır. Saniyede ~15 adım aynı
     // görüntüyü verir; adımlar arasında saat UYUR, hiç kare istenmez.
+    //
+    // Parmak ekrandayken ya da ekran değişirken aurora DURUR: tam ekran ışık sahnesini
+    // o sırada yeniden çizmek kaydırmanın kare bütçesini yer ve zaten fark edilmez.
+    val chrome = LocalChrome.current
     val step = remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(chrome, transitionKey, animated) {
+        if (!animated) return@LaunchedEffect
+        delay(TRANSITION_MS)
+        var seen = chrome.scrollMark
         while (true) {
-            step.intValue = withInfiniteAnimationFrameMillis { (it % Motion.AURORA_CYCLE_MS).toInt() / AURORA_STEP_MS }
+            withInfiniteAnimationFrameMillis { }
+            val mark = chrome.scrollMark
+            if (mark == seen) step.intValue = (step.intValue + 1) % AURORA_STEPS
+            seen = mark
             delay(AURORA_STEP_MS - 16L)
         }
     }

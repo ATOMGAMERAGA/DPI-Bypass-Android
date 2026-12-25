@@ -1,5 +1,9 @@
 package net.atom.dpibypass.ui.design
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -168,7 +172,7 @@ fun AppButton(
             }
             // Etiket değişince (ör. "Testi başlat" → "Test sürüyor…") yazı
             // çaprazlama geçer; düğme aynı düğme olarak kalır.
-            AnimatedContent(
+            SwapContent(
                 targetState = text,
                 transitionSpec = {
                     (fadeIn(Motion.effectsDefault()) + scaleIn(initialScale = 0.92f)) togetherWith
@@ -478,6 +482,36 @@ fun AppTextField(
             }
         },
     )
+}
+
+/**
+ * Doğrudan kaydedilen metin alanı. Yazılan burada tutulur, yazma durunca (ya da
+ * ekrandan çıkınca) kaydedilir. Alan eskiden kaydın diskten dönmesini bekliyordu:
+ * hızlı yazınca harfler kayboluyor, imleç yer değiştiriyordu.
+ */
+@Composable
+fun SavedTextField(
+    value: String,
+    onSave: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    singleLine: Boolean = true,
+    monospace: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    var text by rememberSaveable { mutableStateOf(value) }
+    var known by remember { mutableStateOf(value) }
+    // Kaydettiklerimiz diskten geri gelir; bunlar dışarıdan değişiklik sayılmaz.
+    val echoes = remember { mutableListOf<String>() }
+    val save by rememberUpdatedState { if (text != known) { known = text; echoes += text; onSave(text) } }
+    LaunchedEffect(value) {
+        val echo = echoes.indexOf(value)
+        if (echo >= 0) repeat(echo + 1) { echoes.removeAt(0) }
+        else if (value != known) { known = value; text = value }
+    }
+    LaunchedEffect(text) { delay(350); save() }
+    DisposableEffect(Unit) { onDispose { save() } }
+    AppTextField(text, { text = it }, modifier, placeholder, singleLine = singleLine, monospace = monospace, keyboardOptions = keyboardOptions)
 }
 
 /**

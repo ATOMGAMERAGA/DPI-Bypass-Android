@@ -127,15 +127,15 @@ fun LiquidDock(navController: NavController, modifier: Modifier = Modifier) {
     val current = tabRouteFor(backStack?.destination?.route)
     val chrome = LocalChrome.current
     LiquidDockBar(
-        selectedIndex = Dest.entries.indexOfFirst { it.route == current }.coerceAtLeast(0),
-        onSelect = { navController.selectTab(Dest.entries[it], chrome) },
+        selectedIndex = Dest.tabs.indexOfFirst { it.route == current }.coerceAtLeast(0),
+        onSelect = { navController.selectTab(Dest.tabs[it], chrome) },
         modifier = modifier,
     )
 }
 
 @Composable
 internal fun LiquidDockBar(selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val tabs = Dest.entries
+    val tabs = Dest.tabs
     val haptics = rememberHaptics()
     val chrome = LocalChrome.current
     val density = LocalDensity.current

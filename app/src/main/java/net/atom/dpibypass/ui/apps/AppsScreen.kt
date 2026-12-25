@@ -1,5 +1,7 @@
 package net.atom.dpibypass.ui.apps
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import net.atom.dpibypass.util.searchKey
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
@@ -98,7 +100,7 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
     val tablet = LocalTabletLayout.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val apps by viewModel.apps.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) { viewModel.loadInstalledApps() }
 
@@ -111,16 +113,16 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
     val vpnApps = if (VpnTunnelConfig.from(settings) != null) settings.vpnApps else emptySet()
     val selected = settings.selectedApps
     val filtered = remember(apps, query, selected) {
-        val q = query.trim().lowercase()
+        val q = query.searchKey()
         val base = if (q.isBlank()) {
             apps
         } else {
-            apps.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+            apps.filter { it.sortKey.contains(q) || it.packageName.lowercase().contains(q) }
         }
         base.sortedWith(
             compareByDescending<AppEntry> { it.packageName in selected }
                 .thenByDescending { it.packageName in FAVORITES }
-                .thenBy { it.label.lowercase() },
+                .thenBy { it.sortKey },
         )
     }
 
@@ -259,7 +261,9 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
                                 modifier = Modifier.weight(1f),
                             )
                             if (selected.isNotEmpty()) {
-                                TagBadge("${selected.size} SEÇİLİ")
+                                // Kaldırılmış uygulamalar listede görünmez; sayıya da katılmaz.
+                                val shown = remember(apps, selected) { if (apps.isEmpty()) selected.size else apps.count { it.packageName in selected } }
+                                TagBadge("$shown SEÇİLİ")
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "Temizle",
@@ -309,6 +313,11 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
                             badge = if (app.packageName in vpnApps) "VPN" else null,
                             onToggle = {
                                 haptics.select()
+                                // Seçilen satır başa taşınır; liste en üstteki satırı izlediği için
+                                // o satır seçilince ekran birden yukarı sıçrıyordu.
+                                if (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key == app.packageName) {
+                                    listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                                }
                                 viewModel.toggleApp(app.packageName, it)
                             },
                             // Seçilenler listenin başına taşınır; satır ışınlanmak

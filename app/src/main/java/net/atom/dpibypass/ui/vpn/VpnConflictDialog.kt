@@ -1,5 +1,9 @@
 package net.atom.dpibypass.ui.vpn
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -36,9 +40,9 @@ fun VpnConflictDialog(
         modifier = Modifier.testTag("vpn-conflict"),
         title = { Text(if (conflict.tunnelReady) "$name açık görünüyor" else "$name açık görünüyor — ikisi birden çalışmaz") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Android aynı anda yalnızca bir VPN çalıştırır. DPI Bypass bağlanınca $name kapanır.",
+                    "Android aynı anda yalnızca bir VPN çalıştırır. DPI Bypass bağlanınca ${if (conflict.apps.isEmpty()) "diğeri" else name} kapanır.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -51,15 +55,17 @@ fun VpnConflictDialog(
                 )
             }
         },
+        // Düğmeler tek sütunda: ayrı "dismissButton"da alt alta üç düğme, pencerenin
+        // yüksekliğini yanlış hesaplatıyor ve sonuncular pencerenin dışında kalıyordu.
         confirmButton = {
-            if (conflict.tunnelReady) TextButton(onClick = onConnect, modifier = Modifier.testTag("vpn-conflict-connect")) { Text("Bağlan") }
-            else TextButton(onClick = onSetup, modifier = Modifier.testTag("vpn-conflict-setup")) { Text("VPN Tünelini kur") }
-        },
-        dismissButton = {
-            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                if (!conflict.tunnelReady) TextButton(onClick = onConnect, modifier = Modifier.testTag("vpn-conflict-anyway")) { Text("Yine de bağlan") }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                if (conflict.tunnelReady) TextButton(onClick = onConnect, modifier = Modifier.testTag("vpn-conflict-connect")) { Text("Bağlan") }
+                else {
+                    TextButton(onClick = onSetup, modifier = Modifier.testTag("vpn-conflict-setup")) { Text("VPN Tünelini kur") }
+                    TextButton(onClick = onConnect, modifier = Modifier.testTag("vpn-conflict-anyway")) { Text("Yine de bağlan") }
+                }
                 TextButton(onClick = onNeverAsk) { Text("Bir daha sorma, bağlan") }
-                TextButton(onClick = onDismiss) { Text("Vazgeç") }
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("vpn-conflict-cancel")) { Text("Vazgeç") }
             }
         },
     )

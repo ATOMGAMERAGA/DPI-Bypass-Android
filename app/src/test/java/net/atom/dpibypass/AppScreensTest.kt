@@ -3,6 +3,9 @@ package net.atom.dpibypass
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -26,6 +29,15 @@ import net.atom.dpibypass.update.Release
 import net.atom.dpibypass.update.UpdateCenter
 import net.atom.dpibypass.update.Version
 import net.atom.dpibypass.vpn.VpnState
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.lifecycle.ViewModelProvider
+import net.atom.dpibypass.ui.AppViewModel
+import net.atom.dpibypass.data.OperationMode
+import net.atom.dpibypass.strategy.StrategyPool
+import net.atom.dpibypass.vpn.EngineChoice
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,15 +58,17 @@ class AppScreensTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     private val repo get() = SettingsRepository(ApplicationProvider.getApplicationContext<Application>())
+    private var scenario: ActivityScenario<MainActivity>? = null
     private val out = File("build/outputs/app-screenshots").apply { mkdirs() }
 
-    private fun app(name: String, theme: ThemePref, fontScale: Float = 1f, use: (shot: (String) -> Unit) -> Unit) {
+    private fun app(name: String, theme: ThemePref, fontScale: Float = 1f, onboarded: Boolean = true, use: (shot: (String) -> Unit) -> Unit) {
         val context = ApplicationProvider.getApplicationContext<Application>()
         RuntimeEnvironment.setFontScale(fontScale)
         runBlocking {
-            SettingsRepository(context).run { setOnboardingDone(true); setTheme(theme) }
+            SettingsRepository(context).run { setOnboardingDone(onboarded); setTheme(theme) }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            this.scenario = scenario
             use { step ->
                 compose.waitForIdle()
                 scenario.onActivity { a ->
@@ -78,11 +92,31 @@ class AppScreensTest {
     private fun tab(label: String) = compose.onNode(hasContentDescriptionExactly(label))
 
     private fun tour(name: String, theme: ThemePref, fontScale: Float = 1f) = app(name, theme, fontScale) { shot ->
-        for (label in listOf("Durum", "Sosyal Erişim", "Strateji", "Uygulamalar", "Ayarlar")) {
+        for (label in listOf("Durum", "Strateji", "Uygulamalar", "Ayarlar")) {
             tab(label).performClick()
             tab(label).assertIsSelected()
+            assertNoSocialAccess()
             shot(label.lowercase().replace(" ", "-").replace("ş", "s"))
         }
+    }
+
+    /** Sosyal Erişim'in kodu durur ama hiçbir sayfadan görünmez, açılamaz. */
+    private fun assertNoSocialAccess() = compose.onAllNodes(
+        hasText("sosyal", substring = true, ignoreCase = true) or
+            hasContentDescription("sosyal", substring = true, ignoreCase = true) or
+            hasText("e-devlet doğrulaması", substring = true, ignoreCase = true),
+    ).assertCountEquals(0)
+
+    /** VPN Tüneli eskiden Sosyal Erişim'in altındaydı; artık Uygulamalar'dan açılır. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun vpnTunnelStaysReachableWithoutSocialAccess() = app("vpn", ThemePref.Dark) { shot ->
+        tab("Uygulamalar").performClick()
+        compose.onNodeWithText("Windscribe / Proton VPN ile birlikte kullan").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Başka VPN açıkken uyar").assertExists()
+        tab("Uygulamalar").assertIsSelected()
+        assertNoSocialAccess()
+        shot("tunel")
     }
 
     @Test @Config(qualifiers = "w360dp-h760dp-xhdpi") fun phoneLight() = tour("360-acik", ThemePref.Light)
@@ -102,14 +136,14 @@ class AppScreensTest {
         shot("basa-dondu")
 
         compose.mainClock.autoAdvance = false
-        tab("Sosyal Erişim").performClick()
+        tab("Strateji").performClick()
         for (i in 1..6) {
             compose.mainClock.advanceTimeBy(64)
             shot("yolda-$i")
         }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        tab("Sosyal Erişim").assertIsSelected()
+        tab("Strateji").assertIsSelected()
 
         compose.onNodeWithTag("dock").performTouchInput { down(center.copy(x = width * 0.3f)); moveBy(Offset(width * 0.1f, 0f)); moveBy(Offset(width * 0.3f, 0f)) }
         shot("tutulu")
@@ -178,6 +212,68 @@ class AppScreensTest {
         VpnState.update(ConnectionState.Disconnected, null)
         compose.mainClock.autoAdvance = true
     }
+
+    /** Harf harf hızlı yazılan DNS adresi eksiksiz kalır ve kaydedilir; sayfadan hemen çıkılsa da. */
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun fastTypingIsNotLost() = app("yazma", ThemePref.Light) { _ ->
+        tab("Ayarlar").performClick()
+        val field = compose.onNodeWithTag("custom-dns")
+        field.performScrollTo()
+        val text = "https://dns.example.com/dns-query"
+        for (c in text) field.performTextInput(c.toString())
+        field.assertTextContains(text)
+        tab("Durum").performClick()
+        await { runBlocking { repo.settings.first().customDohUrl } == text }
+        tab("Ayarlar").performClick()
+        compose.onNodeWithTag("custom-dns").assertTextContains(text)
+        runBlocking { repo.setCustomDohUrl("") }
+        await { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Serbest argüman açıkken hazır strateji seçilince seçilen gerçekten geçerli olur. */
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi")
+    fun choosingAPresetLeavesCustomArguments() {
+        runBlocking { repo.run { setOperationMode(OperationMode.Manual); setAdvancedArgs("--split 2"); setAdvancedEnabled(true) } }
+        app("strateji", ThemePref.Dark) { _ ->
+            tab("Strateji").performClick()
+            val preset = StrategyPool.all[1]
+            compose.onNodeWithText(preset.name).performScrollTo().performClick()
+            await { runBlocking { EngineChoice.from(repo.settings.first()) } == EngineChoice.Preset(preset.id) }
+        }
+        runBlocking { repo.run { setOperationMode(OperationMode.Auto); setAdvancedArgs(""); setSelectedStrategy("P1") } }
+    }
+
+    /** VPN izni verilmeyince ekran susmaz. */
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun deniedVpnPermissionIsExplained() = app("izin", ThemePref.Light) { shot ->
+        compose.onNodeWithText("VPN izni verilmedi", substring = true).assertDoesNotExist()
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].onVpnPermissionResult(false) }
+        compose.waitForIdle()
+        compose.onNodeWithText("VPN izni verilmedi", substring = true).assertExists()
+        shot("yok")
+    }
+
+    /** Sihirbaz: yatay telefonda ve büyük yazıda da düğmelere ulaşılır, geri tuşu önceki adıma döner. */
+    @Test @Config(qualifiers = "w640dp-h320dp-land-xhdpi")
+    fun wizardFitsLandscapeWithLargeText() = app("sihirbaz", ThemePref.Light, 1.5f, onboarded = false) { shot ->
+        await { compose.onAllNodesWithText("Kuruluma başla").fetchSemanticsNodes().isNotEmpty() }
+        shot("1")
+        compose.onNodeWithText("Kuruluma başla").performScrollTo().assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Şimdi değil").performScrollTo().assertIsDisplayed()
+        shot("2")
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Kuruluma başla").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Şimdi değil").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Başla").performScrollTo().performClick()
+        await { runBlocking { repo.settings.first().onboardingDone } }
+    }
+
+    @Test @Config(qualifiers = "w640dp-h360dp-land-xhdpi") fun landscapePhone() = tour("yatay", ThemePref.Dark)
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi") fun hugeText() = tour("360-dev-yazi", ThemePref.Dark, 2f)
 
     private fun scrollPage() {
         compose.onNodeWithTag("dock").performTouchInput {

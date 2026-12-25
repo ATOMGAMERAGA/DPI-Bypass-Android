@@ -1,5 +1,10 @@
 package net.atom.dpibypass.ui.nav
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -8,11 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -26,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -48,21 +51,21 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
     GlassSurface(
         // Boydan boya uzayan parlama koyu temada gri bir leke gibi duruyordu.
         sheen = !LocalIsDarkTheme.current,
-        modifier = modifier.width(88.dp).fillMaxHeight(),
+        modifier = modifier.fillMaxHeight(),
         shape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
         level = GlassLevel.Shell,
         backdrop = shell,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+                .width(88.dp)
+                .fillMaxHeight()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Dest.entries.forEach { dest ->
+            Dest.tabs.forEach { dest ->
                 val isSelected = current == dest.route
                 val shape = RoundedCornerShape(20.dp)
                 Column(
@@ -94,7 +97,12 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
                     }
                     Text(
                         text = dest.label,
-                        style = MaterialTheme.typography.labelSmall,
+                        // Ray sabit genişliktedir: çok büyük yazıda "Uygulamalar" ortasından bölünmesin.
+                        style = MaterialTheme.typography.labelSmall.let {
+                            it.copy(fontSize = it.fontSize / (LocalDensity.current.fontScale / 1.1f).coerceAtLeast(1f))
+                        },
+                        maxLines = 1,
+                        softWrap = false,
                         color = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
