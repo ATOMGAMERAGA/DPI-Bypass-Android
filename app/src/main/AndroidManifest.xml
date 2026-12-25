@@ -71,6 +71,11 @@
                 android:value="Kişisel DPI aşım tüneli — kullanıcının kendi trafiğini yerelde yeniden düzenler." />
         </service>
 
+        <!-- Süreç bağlıyken ölürse tüneli geri getirir -->
+        <service
+            android:name=".vpn.TunnelGuardService"
+            android:exported="false" />
+
         <!-- Quick Settings (Hızlı Panel) tile -->
         <service
             android:name=".tile.DpiTileService"

@@ -189,6 +189,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             if (VpnState.isRunning()) VpnState.update(ConnectionState.Disconnected, null)
         }
         VpnState.updatePaused(0L)
+        TunnelGuardService.stop(this)
         super.onDestroy()
     }
 
@@ -207,6 +208,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         }
         // Sıradaki bir kapatma beklenirken de ön planda olunmalı (bkz. requestStop).
         ensureForeground(getString(R.string.status_connecting), Phase.Connecting)
+        TunnelGuardService.start(this)
         commands.connect { start() }
     }
 
@@ -255,6 +257,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     private fun requestReconnect() {
         ensureForeground()
         clearPause()
+        TunnelGuardService.start(this)
         commands.connect(replace = true) {
             withContext(NonCancellable) { stop(keepService = true) }
             start()
@@ -381,6 +384,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         if (stopId == lastStartId && !keepService) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             inForeground = false
+            TunnelGuardService.stop(this)
             stopSelf(stopId)
         }
     }
