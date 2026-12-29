@@ -220,7 +220,11 @@ fun ConnectOrb(
                 onClick()
             }
             .semantics {
-                contentDescription = if (connected) "Bağlantıyı kes" else "Bağlan"
+                contentDescription = when {
+                    connected -> "Bağlantıyı kes"
+                    busy -> "Bağlanmayı iptal et"
+                    else -> "Bağlan"
+                }
             },
         contentAlignment = Alignment.Center,
     ) {

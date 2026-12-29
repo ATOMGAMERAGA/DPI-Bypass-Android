@@ -217,7 +217,7 @@ fun SocialAdvancedScreen(viewModel: AppViewModel, onBack: () -> Unit, onOpenDiag
                 val pkg = device.packages[p.id]
                 val inScope = pkg == null || net.atom.dpibypass.vpn.AppScope.covers(settings.appFilterMode, settings.selectedApps, settings.vodafoneUnlimitedMode, pkg)
                 RowDivider()
-                PlatformRow(p, result, TargetStatusRules.of(result, inScope, engineConnected, SocialAccessRuntime.networkUsable()), settings.disableQuic,
+                PlatformRow(p, result, TargetStatusRules.of(result, inScope, engineConnected, SocialAccessRuntime.networkUsable()),
                     if (inScope) null else scopeHint(settings.appFilterMode, settings.scopeBackupAvailable)) { pkg?.let { viewModel.bringIntoScope(setOf(it)) } }
             }
             if (selected.isNotEmpty()) {
@@ -363,7 +363,7 @@ private fun scopeHint(mode: AppFilterMode, discordBackup: Boolean) = when (mode)
 }
 
 @Composable
-private fun PlatformRow(platform: SocialPlatform, result: TargetResult?, status: TargetStatus, voiceBlocked: Boolean, scopeHint: String?, onBringIntoScope: () -> Unit) {
+private fun PlatformRow(platform: SocialPlatform, result: TargetResult?, status: TargetStatus, scopeHint: String?, onBringIntoScope: () -> Unit) {
     val bad = status in setOf(TargetStatus.OUT_OF_SCOPE, TargetStatus.NOT_WORKING, TargetStatus.NETWORK_BLOCKED, TargetStatus.NO_NETWORK)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,7 +376,7 @@ private fun PlatformRow(platform: SocialPlatform, result: TargetResult?, status:
                 add("Ağ: " + SocialText.check(result?.network ?: Check(), platform.mode(Capability.NETWORK)))
                 if (platform.mode(Capability.CONTENT) != CheckMode.UNSUPPORTED || platform.mode(Capability.NATIVE_APP) != CheckMode.UNSUPPORTED)
                     add("Uygulama/içerik: " + SocialText.check(result?.content ?: Check(), CheckMode.MANUAL.takeIf { platform.mode(Capability.CONTENT) != CheckMode.AUTO } ?: CheckMode.AUTO))
-                if (platform.mode(Capability.VOICE) != CheckMode.UNSUPPORTED) add("Ses: " + if (voiceBlocked) "kapalı — QUIC/UDP engelleme açık" else "onayın gerekli")
+                if (platform.mode(Capability.VOICE) != CheckMode.UNSUPPORTED) add("Ses: onayın gerekli")
             }.joinToString(" · "),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

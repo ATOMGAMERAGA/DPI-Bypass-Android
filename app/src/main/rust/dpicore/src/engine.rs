@@ -10,7 +10,7 @@ use crate::desync::{send_udp, Cuts, Job, Step};
 use crate::pace::{self, Track};
 use crate::{packets, sys};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::io::{Error, Result};
 use std::net::{IpAddr, SocketAddr};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -34,6 +34,8 @@ const UDP_HEADER: usize = 22;
 /// Bir olayda art arda işlenecek en çok okuma: yoğun bir akış diğerlerini aç bırakmaz.
 const TUNNEL_BURST: usize = 8;
 const UDP_BURST: usize = 64;
+/// Bir UDP oturumunda hatırlanan en çok hedef.
+const MAX_ANSWERED: usize = 1024;
 /// Bölünmüş ilk iletinin kalanı için en uzun bekleme.
 const FIRST_DATA_WAIT: Duration = Duration::from_millis(200);
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
@@ -89,7 +91,6 @@ struct Conn {
     /// Tünelde: karşı uca henüz yazılamayan veri. Öncesinde: istemcinin ilk verileri.
     buf: Vec<u8>,
     offset: usize,
-    received: bool,
     group: usize,
     /// Bu adres için öğrenilmiş grup, başarıda yeniden kaydedilsin mi?
     cache: bool,
@@ -99,6 +100,18 @@ struct Conn {
     wake: Option<Instant>,
     /// `--low-latency`: taşınan bayt; büyük aktarım olunca izlemeye alınır.
     moved: usize,
+    udp: Option<Box<UdpPeers>>,
+}
+
+/// UDP oturumunun sunucu tarafı. Bir uygulama soketi aynı anda birçok adrese paket
+/// yollayabilir (WebRTC/STUN, sesli sohbet, oyun, P2P); tünel bunların hepsini tek
+/// oturumda taşır, o yüzden hedef oturumun değil PAKETİN özelliğidir.
+#[derive(Default)]
+struct UdpPeers {
+    /// `--udp-fake`: yanıt vermiş hedefler; onlara artık sahte paket gönderilmez.
+    answered: HashSet<SocketAddr>,
+    /// Son çözülen alan adı: çözüm motoru bekletir, her pakette yinelenmez.
+    name: Option<(Vec<u8>, Option<IpAddr>)>,
 }
 
 #[derive(Default)]
@@ -321,13 +334,13 @@ impl Engine {
             addr: None,
             buf: Vec::new(),
             offset: 0,
-            received: false,
             group: 0,
             cache: false,
             cuts: None,
             job: None,
             wake: None,
             moved: 0,
+            udp: None,
         });
         let mut ev = libc::epoll_event { events: interest, u64: self.token(idx) };
         // SAFETY: her iki tanıtıcı da açık.
@@ -629,7 +642,7 @@ impl Engine {
                 client.group = learned.unwrap_or(0);
                 self.open_server(idx, addr, State::Connect)
             }
-            Command::Associate => self.associate(idx, addr),
+            Command::Associate => self.associate(idx),
         };
         result.or_else(|e| self.reply(idx, sys::errno(&e)).and(Err(Close)))
     }
@@ -1003,15 +1016,15 @@ impl Engine {
 
     /// Üçlü halka: TCP denetim bağlantısı → istemci soketi → sunucu soketi → TCP.
     /// Biri kapanınca hepsi kapanır.
-    fn associate(&mut self, control: usize, dst: SocketAddr) -> Result<()> {
+    ///
+    /// İstekteki adres istemcinin KENDİ adresidir (RFC 1928 §7), hedef değil; kullanılmaz.
+    fn associate(&mut self, control: usize) -> Result<()> {
         let sock = self.outbound(libc::SOCK_DGRAM)?;
-        let mut target = None;
-        if dst.port() != 0 {
-            let addr = self.outbound_addr(dst)?;
-            self.protect(sock.as_raw_fd(), &addr)?;
-            sys::connect(sock.as_raw_fd(), &addr)?;
-            target = Some(addr);
+        // Soket bağlanmaz: iki aileye de paket taşıyabilir, TTL ikisine de verilir.
+        if self.params.custom_ttl && self.params.bind.is_ipv6() {
+            let _ = sys::set_ttl(sock.as_raw_fd(), self.params.def_ttl, false);
         }
+        self.protect(sock.as_raw_fd(), &SocketAddr::from(([0, 0, 0, 0], 0)))?;
         let mut local = sys::local_addr(self.fd(control))?;
         local.set_port(0);
         let family = if local.is_ipv4() { libc::AF_INET } else { libc::AF_INET6 };
@@ -1029,7 +1042,7 @@ impl Engine {
         };
         let s = self.conn_mut(server);
         s.server = true;
-        s.addr = target;
+        s.udp = Some(Box::default());
         s.pair = Some(control);
         // İstemci tarafında `addr` yalnızca ilk paketten sonra dolar.
         self.conn_mut(client).pair = Some(server);
@@ -1060,41 +1073,41 @@ impl Engine {
                 sys::connect(self.fd(client), &from).map_err(|_| Close)?;
                 self.conn_mut(client).addr = Some(from);
             }
-            let packet = &self.buf[..n];
-            if packet.get(2) != Some(&0) {
+            // Tek bir bozuk ya da gönderilemeyen paket oturumu bitirmez: aynı soketin
+            // öteki hedeflerle konuşması sürmelidir.
+            if self.buf[..n].get(2) != Some(&0) {
                 continue; // Parçalanmış SOCKS5 UDP desteklenmez.
             }
-            let (target, header) = parse_target(packet, &self.params).map_err(|_| Close)?;
-            let dst = match self.conn(server).addr {
-                Some(dst) => dst,
-                None => {
-                    let addr = match target {
-                        Target::Addr(a) => a,
-                        Target::Domain(name, port) => {
-                            let ip = sys::resolve(name, libc::SOCK_DGRAM, self.params.ipv6).ok_or(Close)?;
-                            SocketAddr::new(ip, port)
-                        }
-                    };
-                    let addr = self.outbound_addr(addr).map_err(|_| Close)?;
-                    self.protect(self.fd(server), &addr).map_err(|_| Close)?;
-                    sys::connect(self.fd(server), &addr).map_err(|_| Close)?;
-                    self.conn_mut(server).addr = Some(addr);
-                    addr
+            let Ok((target, header)) = parse_target(&self.buf[..n], &self.params) else { continue };
+            let addr = match target {
+                Target::Addr(a) => a,
+                Target::Domain(name, port) => {
+                    let ipv6 = self.params.ipv6;
+                    let last = self.slots[server].conn.as_mut().and_then(|c| c.udp.as_mut()).map(|u| &mut u.name).ok_or(Close)?;
+                    if last.as_ref().is_none_or(|(n, _)| n != name) {
+                        *last = Some((name.to_vec(), sys::resolve(name, libc::SOCK_DGRAM, ipv6)));
+                    }
+                    let Some(ip) = last.as_ref().and_then(|(_, ip)| *ip) else { continue };
+                    SocketAddr::new(ip, port)
                 }
             };
-            let data = &self.buf[header..n];
-            let fd = self.fd(server);
-            let sent = if self.conn(server).received {
-                sys::send(fd, data, 0)
+            if self.params.no_quic && addr.port() == 443 {
+                continue;
+            }
+            let Ok(dst) = self.outbound_addr(addr) else { continue };
+            let group = self.params.groups.iter().find(|g| {
+                g.detect == 0
+                    && (g.proto == 0 || g.proto & IS_UDP != 0)
+                    && g.ports.is_none_or(|(from, to)| (from..=to).contains(&dst.port()))
+            });
+            let Some(group) = group else { continue };
+            let (fd, data) = (self.fd(server), &self.buf[header..n]);
+            let answered = |u: &UdpPeers| u.answered.contains(&dst);
+            let _ = if group.udp_fake_count == 0 || self.conn(server).udp.as_deref().is_some_and(answered) {
+                sys::send_to(fd, data, &dst)
             } else {
-                let group = self.params.groups.iter().position(|g| {
-                    g.detect == 0
-                        && (g.proto == 0 || g.proto & IS_UDP != 0)
-                        && g.ports.is_none_or(|(from, to)| (from..=to).contains(&dst.port()))
-                });
-                send_udp(fd, &dst, &self.params, group.ok_or(Close)?, data)
+                send_udp(fd, &dst, &self.params, group, data)
             };
-            udp_sent(sent)?;
         }
         Ok(())
     }
@@ -1102,14 +1115,23 @@ impl Engine {
     fn on_udp_from_server(&mut self, server: usize) -> Flow {
         let control = self.pair(server)?;
         let client = self.pair(control)?;
+        let fakes = self.params.groups.iter().any(|g| g.udp_fake_count > 0);
         for _ in 0..UDP_BURST {
             let (n, from) = match sys::recv_from(self.fd(server), &mut self.buf[UDP_HEADER..]) {
                 Ok(r) => r,
                 Err(e) if sys::would_block(&e) => return Ok(()),
                 Err(_) => return Err(Close),
             };
-            self.conn_mut(server).received = true;
-            let from = sys::map_addr(from.ok_or(Close)?, false);
+            let from = from.ok_or(Close)?;
+            if fakes {
+                if let Some(u) = self.conn_mut(server).udp.as_mut() {
+                    if u.answered.len() >= MAX_ANSWERED && !u.answered.contains(&from) {
+                        u.answered.clear();
+                    }
+                    u.answered.insert(from);
+                }
+            }
+            let from = sys::map_addr(from, false);
             let head: &mut [u8; UDP_HEADER] = (&mut self.buf[..UDP_HEADER]).try_into().map_err(|_| Close)?;
             let at = write_udp_header(head, &from);
             udp_sent(sys::send(self.fd(client), &self.buf[at..UDP_HEADER + n], 0))?;

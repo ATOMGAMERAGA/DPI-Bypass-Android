@@ -131,6 +131,13 @@ pub fn send(fd: RawFd, data: &[u8], flags: c_int) -> Result<usize> {
     cvt_len(unsafe { libc::send(fd, data.as_ptr().cast(), data.len(), flags | libc::MSG_NOSIGNAL) })
 }
 
+/// Bağlanmamış soketten tek pakete özel hedefle gönderim.
+pub fn send_to(fd: RawFd, data: &[u8], addr: &SocketAddr) -> Result<usize> {
+    let (ss, len) = to_raw(addr);
+    // SAFETY: dilim ve adres geçerli.
+    cvt_len(unsafe { libc::sendto(fd, data.as_ptr().cast(), data.len(), libc::MSG_NOSIGNAL, &ss as *const _ as *const _, len) })
+}
+
 pub fn recv(fd: RawFd, buf: &mut [u8]) -> Result<usize> {
     // SAFETY: dilim yazılabilir.
     cvt_len(unsafe { libc::recv(fd, buf.as_mut_ptr().cast(), buf.len(), 0) })

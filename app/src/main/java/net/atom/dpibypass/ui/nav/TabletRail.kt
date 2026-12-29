@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +40,7 @@ import net.atom.dpibypass.ui.design.GlassLevel
 import net.atom.dpibypass.ui.design.GlassSurface
 import net.atom.dpibypass.ui.design.LocalChrome
 import net.atom.dpibypass.ui.design.LocalShellBackdrop
+import net.atom.dpibypass.ui.design.focusRing
 import net.atom.dpibypass.ui.design.rememberHaptics
 
 /** Tabletlerde telefon dock'unun yerine sabit ve etiketli gezinme. */
@@ -68,15 +72,17 @@ fun TabletRail(navController: NavController, modifier: Modifier = Modifier) {
             Dest.tabs.forEach { dest ->
                 val isSelected = current == dest.route
                 val shape = RoundedCornerShape(20.dp)
+                val interaction = remember { MutableInteractionSource() }
                 Column(
                     modifier = Modifier
                         .width(76.dp)
+                        .focusRing(interaction, corner = 20.dp)
                         .clip(shape)
                         .background(
                             if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                             else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                         )
-                        .clickable {
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current) {
                             if (isSelected) haptics.tick() else haptics.select()
                             navController.selectTab(dest, chrome)
                         }

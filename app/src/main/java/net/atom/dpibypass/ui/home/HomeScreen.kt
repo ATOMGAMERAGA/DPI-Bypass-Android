@@ -98,6 +98,7 @@ import net.atom.dpibypass.ui.nav.Dest
 import net.atom.dpibypass.ui.nav.HelpRoute
 import net.atom.dpibypass.ui.update.UpdateBanner
 import net.atom.dpibypass.vpn.DpiVpnService
+import net.atom.dpibypass.vpn.EngineChoice
 
 // ---------------------------------------------------------------------------
 // Ana ekran.
@@ -374,7 +375,12 @@ fun HomeScreen(
                             )
                             StatTile(
                                 label = "Strateji",
-                                value = profile?.strategyId ?: if (auto) "Oto" else settings.selectedStrategyId,
+                                // Serbest argüman seçiliyken hazır yöntemin adı gösterilmez: motor onu kullanmaz.
+                                value = profile?.strategyLabel ?: when (EngineChoice.from(settings)) {
+                                    EngineChoice.Auto -> "Oto"
+                                    is EngineChoice.Custom -> "Özel"
+                                    is EngineChoice.Preset -> settings.selectedStrategyId
+                                },
                                 icon = Icons.Rounded.Tune,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )

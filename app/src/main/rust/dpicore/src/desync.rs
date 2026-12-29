@@ -5,7 +5,7 @@
 //! olduğundan o sırada BÜTÜN bağlantılar durur. Burada bekleme [`Step::Wait`] olarak
 //! döner: olay döngüsü zamanlayıcı kurar ve diğer bağlantılara devam eder.
 
-use crate::args::{Anchor, Mode, Params};
+use crate::args::{Anchor, Group, Mode, Params};
 use crate::{packets, sys};
 use std::io::{Error, Result};
 use std::net::SocketAddr;
@@ -355,16 +355,15 @@ impl Drop for FakePage {
     }
 }
 
-/// Oturumun ilk UDP paketlerinden önce sahte paket gönderir, sonra gerçeği.
-pub fn send_udp(fd: RawFd, dst: &SocketAddr, params: &Params, group: usize, data: &[u8]) -> Result<usize> {
-    let g = &params.groups[group];
+/// Hedef henüz yanıt vermemişken sahte paket gönderir, sonra gerçeği.
+pub fn send_udp(fd: RawFd, dst: &SocketAddr, params: &Params, g: &Group, data: &[u8]) -> Result<usize> {
     if g.udp_fake_count > 0 {
         let v4 = sys::is_v4(dst);
         let fake = g.fake(&packets::UDP_DATA);
         sys::set_ttl(fd, if g.ttl > 0 { g.ttl } else { DEFAULT_FAKE_TTL }, v4)?;
-        let sent = (0..g.udp_fake_count).try_for_each(|_| sys::send(fd, fake, 0).map(drop));
+        let sent = (0..g.udp_fake_count).try_for_each(|_| sys::send_to(fd, fake, dst).map(drop));
         sys::set_ttl(fd, params.def_ttl, v4)?;
         sent?;
     }
-    sys::send(fd, data, 0)
+    sys::send_to(fd, data, dst)
 }

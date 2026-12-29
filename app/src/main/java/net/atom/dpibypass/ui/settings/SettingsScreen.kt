@@ -88,6 +88,7 @@ import net.atom.dpibypass.ui.update.UpdateBanner
 import net.atom.dpibypass.util.AppUsage
 import net.atom.dpibypass.util.DeviceInfo
 import net.atom.dpibypass.util.NotificationUtils
+import net.atom.dpibypass.vpn.TunDns
 
 // ---------------------------------------------------------------------------
 // Ayarlar.
@@ -210,11 +211,10 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
             )
             RowDivider()
             SwitchRow(
-                title = "UDP/QUIC'i tünelde düşür",
-                subtitle = "Kapalı tutun. Açarsanız Roblox gibi oyunlar sunucuya bağlanamaz, " +
-                    "Discord'da sesli sohbet çalışmaz ve " +
-                    "seçtiğiniz DNS'e ulaşılamaz (DNS sorguları da UDP'dir); yalnızca " +
-                    "QUIC yüzünden takılan nadir durumlar için vardır.",
+                title = "QUIC'i kapat",
+                subtitle = "Olağan durumda kapalı tutun. Açınca yalnızca QUIC (HTTP/3) düşer; tarayıcılar ve " +
+                    "uygulamalar TCP'ye geçer. DNS, sesli sohbet ve oyunlar etkilenmez. Bazı siteler " +
+                    "açılırken takılıyorsa deneyin.",
                 icon = Icons.Rounded.Block,
                 checked = settings.disableQuic,
                 onCheckedChange = viewModel::setDisableQuic,
@@ -490,7 +490,7 @@ private fun DnsEffectNote(preview: DnsPlan, active: List<String>) {
         )
         if (active.isNotEmpty()) {
             Text(
-                text = if (active == preview.servers || preview.pendingHost != null) {
+                text = if (active == preview.servers || active == TunDns.of(preview.servers, ipv6Captured = false).servers || preview.pendingHost != null) {
                     // pendingHost varsa beklenen adresler burada bilinemez; "farklı"
                     // demek yanlış olurdu.
                     "Şu an etkin: ${active.joinToString(", ")}"
