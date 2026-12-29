@@ -52,9 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -62,6 +67,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import net.atom.dpibypass.ui.theme.LocalStateColors
@@ -78,6 +84,30 @@ import kotlin.math.min
 // hissettirmesinin en büyük sebebi budur; tek başına renk paleti yetmez.
 // ---------------------------------------------------------------------------
 
+/**
+ * Kumanda ya da klavyeyle gezerken odağın nerede olduğunu gösteren çerçeve. Dokunmatik
+ * kullanımda öğeler odak almaz, o yüzden hiç görünmez. Bileşenler sistemin dalga efektini
+ * kullanmadığından Android TV'de seçili düğme ayırt edilemiyordu.
+ */
+@Composable
+fun Modifier.focusRing(interactionSource: InteractionSource, corner: Dp = 26.dp): Modifier {
+    val focused by interactionSource.collectIsFocusedAsState()
+    val color = MaterialTheme.colorScheme.primary
+    return this.drawWithContent {
+        drawContent()
+        if (focused) {
+            val stroke = 3.dp.toPx()
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(stroke / 2, stroke / 2),
+                size = Size(size.width - stroke, size.height - stroke),
+                cornerRadius = CornerRadius(min(corner.toPx(), size.minDimension / 2)),
+                style = Stroke(stroke),
+            )
+        }
+    }
+}
+
 /** Basılıyken hafif küçülme — dokunuşun fiziksel karşılığı. */
 @Composable
 fun Modifier.pressScale(
@@ -93,7 +123,7 @@ fun Modifier.pressScale(
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
-    }
+    }.focusRing(interactionSource)
 }
 
 enum class ButtonTone { Primary, Tonal, Ghost, Danger }

@@ -40,12 +40,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -208,6 +211,10 @@ private fun OnboardingCard(
     onSecondary: () -> Unit,
 ) {
     val stateColors = LocalStateColors.current
+    // Kumandayla gezerken odak arkadaki ekranda değil, adımın düğmesinde başlar.
+    // Dokunmatik kullanımda düğmeler odak almadığı için etkisi yoktur.
+    val primaryFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { primaryFocus.requestFocus() } }
     GlassSurface(
         modifier = Modifier
             .widthIn(max = 420.dp)
@@ -265,7 +272,7 @@ private fun OnboardingCard(
                 text = step.primaryLabel,
                 onClick = onPrimary,
                 tone = ButtonTone.Primary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(primaryFocus),
             )
             if (step.secondaryLabel != null) {
                 VSpace(10.dp)

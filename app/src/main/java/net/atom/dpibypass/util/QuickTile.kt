@@ -25,13 +25,14 @@ object QuickTile {
                 showManualHint(context)
                 return
             }
-            sbm.requestAddTileService(
+            // Hızlı paneli olmayan cihazlarda (televizyon) istek reddedilebilir.
+            runCatching { sbm.requestAddTileService(
                 ComponentName(context, DpiTileService::class.java),
                 context.getString(R.string.tile_label),
                 Icon.createWithResource(context, R.drawable.ic_qs_tile),
                 { command -> command.run() },
                 Consumer<Int> { /* sonucu sessizce yut: eklendi/vazgeçildi fark etmez */ },
-            )
+            ) }.onFailure { showManualHint(context) }
         } else {
             showManualHint(context)
         }

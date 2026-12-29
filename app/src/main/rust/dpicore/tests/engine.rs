@@ -343,6 +343,112 @@ fn relays_udp_both_ways() {
     }
 }
 
+fn udp_echo(reply: &'static [u8]) -> SocketAddr {
+    let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = server.local_addr().unwrap();
+    thread::spawn(move || {
+        let mut b = [0; 2048];
+        while let Ok((n, from)) = server.recv_from(&mut b) {
+            let _ = server.send_to(&[reply, &b[..n]].concat(), from);
+        }
+    });
+    addr
+}
+
+/// UDP oturumu açar: denetim bağlantısı (kapanınca oturum biter), aktarım adresi, istemci.
+fn udp_session(proxy: &Proxy) -> (TcpStream, SocketAddr, UdpSocket) {
+    let (control, reply) = proxy.request(3, &[1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(reply[1], 0);
+    let me = UdpSocket::bind("127.0.0.1:0").unwrap();
+    me.set_read_timeout(Some(WAIT)).unwrap();
+    (control, SocketAddr::from(([127, 0, 0, 1], u16::from_be_bytes([reply[8], reply[9]]))), me)
+}
+
+/// Aynı uygulama soketi birçok sunucuyla konuşur (WebRTC, ses, oyun): her paket kendi
+/// hedefine gitmeli, yanıt da geldiği adresle dönmeli.
+#[test]
+fn one_udp_session_reaches_many_destinations() {
+    for line in ["", "-a 2 -t 3"] {
+        let proxy = Proxy::start(line);
+        let (_control, relay, me) = udp_session(&proxy);
+        let servers = [(udp_echo(b"A"), b'A'), (udp_echo(b"B"), b'B'), (udp_echo(b"C"), b'C')];
+        // Kapalı port, tanınmayan adres tipi ve yarım başlık oturumu bitirmez.
+        let closed = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        for bad in [[&[0, 0, 0][..], &target(closed), b"x"].concat(), vec![0, 0, 0, 9, 1, 2], vec![0, 0, 0, 1, 127], vec![0]] {
+            me.send_to(&bad, relay).unwrap();
+        }
+        let mut b = [0; 2048];
+        for i in 0..6u8 {
+            for (to, tag) in servers {
+                me.send_to(&[&[0, 0, 0][..], &target(to), &[i, 9]].concat(), relay).unwrap();
+                loop {
+                    let n = me.recv(&mut b).unwrap();
+                    if n == 13 {
+                        assert_eq!(b[..n], [&[0, 0, 0][..], &target(to), &[tag, i, 9]].concat()[..]);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `--udp-fake`: sahte paketler HER yeni hedefe, yanıt gelene dek gider; sonra kesilir.
+#[test]
+fn udp_fakes_stop_per_destination_after_a_reply() {
+    let proxy = Proxy::start("-a 2 -t 3");
+    let (_control, relay, me) = udp_session(&proxy);
+    let mut b = [0; 2048];
+    for _ in 0..2 {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(WAIT)).unwrap();
+        let packet = [&[0, 0, 0][..], &target(server.local_addr().unwrap()), b"hi"].concat();
+        me.send_to(&packet, relay).unwrap();
+        let sizes: Vec<usize> = (0..3).map(|_| server.recv(&mut b).unwrap()).collect();
+        assert_eq!(sizes, [64, 64, 2]);
+        me.send_to(&packet, relay).unwrap();
+        let from = (0..3).map(|_| server.recv_from(&mut b).unwrap().1).last().unwrap();
+        server.send_to(b"ok", from).unwrap();
+        me.recv(&mut b).unwrap();
+        me.send_to(&packet, relay).unwrap();
+        assert_eq!(server.recv(&mut b).unwrap(), 2, "yanıttan sonra sahte paket gönderildi");
+    }
+}
+
+/// Alan adlı hedefler de paket başına çözülür.
+#[test]
+fn udp_sessions_accept_domain_targets() {
+    let proxy = Proxy::start("-X");
+    let (_control, relay, me) = udp_session(&proxy);
+    let mut b = [0; 2048];
+    for (server, tag) in [(udp_echo(b"A"), b'A'), (udp_echo(b"B"), b'B')] {
+        for name in ["yok.invalid", "localhost"] {
+            me.send_to(&[&[0, 0, 0][..], &domain(name, server.port()), b"x"].concat(), relay).unwrap();
+        }
+        let n = me.recv(&mut b).unwrap();
+        assert_eq!(b[..n], [&[0, 0, 0][..], &target(server), &[tag, b'x']].concat()[..]);
+    }
+}
+
+/// `--no-quic` yalnızca UDP 443'ü düşürür.
+#[test]
+fn no_quic_keeps_other_udp() {
+    let proxy = Proxy::start("--no-quic");
+    let (_control, relay, me) = udp_session(&proxy);
+    let to = udp_echo(b"A");
+    // 443 ayrıcalıklı porttur; açılabildiği makinede paketin gerçekten gelmediği de sınanır.
+    let quic = UdpSocket::bind("127.0.0.1:443");
+    me.send_to(&[&[0, 0, 0][..], &target(SocketAddr::from(([127, 0, 0, 1], 443))), b"q"].concat(), relay).unwrap();
+    me.send_to(&[&[0, 0, 0][..], &target(to), b"d"].concat(), relay).unwrap();
+    let mut b = [0; 2048];
+    let n = me.recv(&mut b).unwrap();
+    assert_eq!(b[..n], [&[0, 0, 0][..], &target(to), b"Ad"].concat()[..]);
+    if let Ok(quic) = quic {
+        quic.set_nonblocking(true).unwrap();
+        assert!(quic.recv(&mut b).is_err(), "QUIC paketi geçti");
+    }
+}
+
 #[test]
 fn moves_large_transfers_through_slow_readers() {
     const SIZE: usize = 24 << 20;

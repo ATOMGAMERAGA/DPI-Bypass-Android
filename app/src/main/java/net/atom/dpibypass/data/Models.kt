@@ -59,10 +59,17 @@ data class ActiveProfile(
     /** Motor tabanı Sosyal Erişim'de onaylanan planla değiştirildi mi? */
     val socialPlan: Boolean = false,
 ) {
+    /** Ekranda görünen kısa ad; serbest argümanın iç kimliği ("CUSTOM") gösterilmez. */
+    val strategyLabel: String get() = if (strategyId == CUSTOM_ID) "Özel" else strategyId
+
     fun shortLabel(): String = buildString {
         append(ispName)
         append(" · ")
-        append(strategyId)
+        append(strategyLabel)
         latencyMs?.let { append(" · TLS ${it} ms") }
+    }
+
+    companion object {
+        const val CUSTOM_ID = "CUSTOM"
     }
 }

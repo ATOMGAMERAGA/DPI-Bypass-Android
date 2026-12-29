@@ -60,6 +60,13 @@ sealed interface EngineChoice {
     }
 }
 
+/** Yöntemden bağımsız motor kipleri (byedpi'da olmayan seçenekler). */
+object EngineModes {
+    /** [noQuic] yalnız UDP 443'ü düşürür: DNS, sesli görüşme ve oyunların UDP'si sürer. */
+    fun args(lowLatency: Boolean, noQuic: Boolean): Array<String> =
+        listOfNotNull("--low-latency".takeIf { lowLatency }, "--no-quic".takeIf { noQuic }).toTypedArray()
+}
+
 /**
  * Tünele yazılacak DNS adresleri. IPv6 yakalanmıyorken tek bir IPv6 DNS bile yazılırsa
  * Android bütün IPv6 trafiğini tünelin YANINDAN geçirir ve engeller geri gelir: IPv4

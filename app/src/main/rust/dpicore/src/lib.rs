@@ -11,6 +11,8 @@
 //!  * Yavaş alan adı çözümü diğer bağlantıları bekletmez.
 //!  * Birkaç parça hâlinde gelen ClientHello önce birleştirilir, yöntem tamamına uygulanır.
 //!  * `--low-latency`: büyük aktarımlar hattı doldurup ping'i yükseltmez (bkz. `pace`).
+//!  * `--no-quic`: yalnızca QUIC (UDP 443) düşer; DNS, ses ve oyun UDP'si etkilenmez.
+//!  * UDP oturumu tek hedefe bağlanmaz: her paket kendi hedefine gider.
 
 pub mod args;
 pub mod desync;

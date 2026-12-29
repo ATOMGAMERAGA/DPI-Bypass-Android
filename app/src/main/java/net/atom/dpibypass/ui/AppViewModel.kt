@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import net.atom.dpibypass.isp.networkChanges
+import net.atom.dpibypass.util.HostList
 import net.atom.dpibypass.util.searchKey
 import android.app.Application
 import android.content.pm.ApplicationInfo
@@ -632,7 +633,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     }
 
     private fun extraHosts(s: Settings): List<String> =
-        s.extraBlockedHosts.split(',', '\n', ' ').map { it.trim() }.filter { it.isNotBlank() }
+        HostList.parse(s.extraBlockedHosts)
 
     /** Ayar yazımı başarısız olursa uygulama çökmez ve sessiz de kalmaz. */
     private fun launch(block: suspend () -> Unit) {

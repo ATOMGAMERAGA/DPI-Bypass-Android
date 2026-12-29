@@ -10,6 +10,7 @@ import androidx.core.service.quicksettings.TileServiceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import net.atom.dpibypass.R
 import net.atom.dpibypass.data.ConnectionState
@@ -31,10 +32,12 @@ class DpiTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        collectJob?.cancel()
         val newScope = CoroutineScope(Dispatchers.Main)
         scope = newScope
         collectJob = newScope.launch {
-            VpnState.state.collect { syncTile(it) }
+            // Bağlıyken yöntem değişince durum aynı kalır; alt yazı eski yöntemi göstermesin.
+            combine(VpnState.state, VpnState.profile) { state, _ -> state }.collect { syncTile(it) }
         }
     }
 

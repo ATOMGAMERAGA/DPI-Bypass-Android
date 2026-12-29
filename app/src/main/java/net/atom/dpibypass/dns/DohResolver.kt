@@ -10,6 +10,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
+import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
@@ -83,11 +84,21 @@ enum class DohProvider(
  *
  * [bootstrap]: DoH sunucusunun kendi adı (IP yazılmadıysa) buradan çözülür. Boş dönerse
  * telefonun DNS'ine bakılır.
+ *
+ * [fallbackUrl]: sunucu DoH'a yanıt vermiyorsa sorulacak adres. Özel alana yazılan düz bir
+ * IP çoğu zaman yalnız düz DNS konuşur (ISS ya da ev sunucusu); yedek olmadan otomatik
+ * yöntem seçimi hiçbir hedefi çözemiyor, ölçüm yapmadan listenin ilkine düşüyordu.
  */
 class DohResolver(
     private val endpointUrl: String = DohProvider.Cloudflare.url,
+    fallbackUrl: String? = null,
     private val bootstrap: (String) -> List<String> = { emptyList() },
 ) {
+    private val fallback = fallbackUrl?.takeIf { it != endpointUrl }?.let { DohResolver(it) }
+
+    /** Sunucu DoH sorusunu yanıtlayamadı ("böyle bir ad yok" yanıtı buna girmez). */
+    @Volatile private var unusable = false
+
     private val client: OkHttpClient by lazy {
         sharedClient.newBuilder().dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> =
@@ -101,14 +112,21 @@ class DohResolver(
      * Verilen host için IP adreslerini döndürür (önce A, boşsa AAAA).
      * Ağ/engel durumunda boş liste döner (çağıran karar verir).
      */
-    fun resolve(host: String): List<String> =
-        resolveType(host, DnsMessage.A).ifEmpty { resolveType(host, DnsMessage.AAAA) }
+    fun resolve(host: String): List<String> {
+        if (fallback == null) return resolveType(host, DnsMessage.A).ifEmpty { resolveType(host, DnsMessage.AAAA) }
+        for (type in listOf(DnsMessage.A, DnsMessage.AAAA)) {
+            if (unusable) break
+            resolveType(host, type).ifEmpty { null }?.let { return it }
+        }
+        return if (unusable) fallback.resolve(host) else emptyList()
+    }
 
     private fun resolveType(host: String, type: Int): List<String> = try {
         val base = endpointUrl.toHttpUrlOrNull()
         val query = DnsMessage.query(host, type)
         if (base == null || query == null) emptyList() else wire(base, query, type) ?: json(base, host, type)
     } catch (e: Exception) {
+        unusable = true
         Log.w(TAG, "DoH çözümleme başarısız ($host): ${e.message}")
         emptyList()
     }
@@ -126,7 +144,7 @@ class DohResolver(
     private fun json(base: HttpUrl, host: String, type: Int): List<String> {
         val url = base.newBuilder().addQueryParameter("name", host).addQueryParameter("type", type.toString()).build()
         return get(url, "application/dns-json") { response ->
-            if (!response.isSuccessful) return@get emptyList()
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val answers = JSONObject(response.body?.string().orEmpty()).optJSONArray("Answer") ?: return@get emptyList()
             (0 until answers.length()).map(answers::getJSONObject)
                 .filter { it.optInt("type") == type }
@@ -147,7 +165,7 @@ class DohResolver(
          */
         fun of(settings: Settings): DohResolver {
             val provider by lazy { DohResolver(settings.dohProvider.url) }
-            return DohResolver(settings.effectiveDohUrl()) { host -> provider.resolve(host) }
+            return DohResolver(settings.effectiveDohUrl(), settings.dohProvider.url) { host -> provider.resolve(host) }
         }
 
         /** Tüm çözümleyiciler bağlantıları paylaşır: aynı DoH sunucusuna tekrar TLS kurulmaz. */

@@ -82,6 +82,26 @@ class DohResolverTest {
         assertEquals("dns.kendi-sunucum.invalid", asked.first())
     }
 
+    /** Özel alana yazılan IP yalnız düz DNS konuşuyorsa uygulamanın sorguları yedeğe gider. */
+    @Test fun fallsBackWhenTheServerDoesNotSpeakDoh() {
+        serve { r ->
+            if (r.path!!.startsWith("/yok")) MockResponse().setResponseCode(404)
+            else wire(answer(query(r)!!, bytes(1, 2, 3, 4)))
+        }
+        val doh = DohResolver(server.url("/yok").toString(), server.url("/dns-query").toString())
+        assertEquals(listOf("1.2.3.4"), doh.resolve("a.example"))
+        val asked = server.requestCount
+        assertEquals(listOf("1.2.3.4"), doh.resolve("b.example"))
+        assertEquals("Çalışmayan sunucu her ad için yeniden denenmez", asked + 1, server.requestCount)
+    }
+
+    /** "Böyle bir ad yok" geçerli bir yanıttır; seçilen sunucunun kararı yedekle ezilmez. */
+    @Test fun emptyAnswersAreNotReplacedByTheFallback() {
+        serve { r -> if (r.path!!.startsWith("/yedek")) wire(answer(query(r)!!, bytes(1, 2, 3, 4))) else wire(answer(query(r)!!)) }
+        val doh = DohResolver(server.url("/dns-query").toString(), server.url("/yedek").toString())
+        assertTrue(doh.resolve("a.example").isEmpty())
+    }
+
     @Test fun errorsGiveAnEmptyListNotACrash() {
         serve { MockResponse().setHeader("Content-Type", "application/dns-message").setBody("bozuk") }
         val doh = DohResolver(server.url("/dns-query").toString())

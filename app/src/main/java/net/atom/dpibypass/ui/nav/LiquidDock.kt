@@ -81,6 +81,7 @@ import net.atom.dpibypass.ui.design.LocalShellBackdrop
 import net.atom.dpibypass.ui.design.PillLens
 import net.atom.dpibypass.ui.design.PillRim
 import net.atom.dpibypass.ui.design.PositionHolder
+import net.atom.dpibypass.ui.design.focusRing
 import net.atom.dpibypass.ui.design.frost
 import net.atom.dpibypass.ui.design.rememberAnimationsEnabled
 import net.atom.dpibypass.ui.design.rememberHaptics
@@ -253,6 +254,7 @@ private fun DockTab(
 
     Box(
         modifier = modifier
+            .focusRing(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = dest.label
