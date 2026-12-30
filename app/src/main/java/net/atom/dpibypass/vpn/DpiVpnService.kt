@@ -446,6 +446,18 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     private fun startSettingsWatcher() {
         settingsJob?.cancel()
         settingsJob = lifecycleScope.launch {
+            // "Now Bar'da göster" bağlıyken değişince bildirim hemen yenilenir; eskiden
+            // yalnız bağlanırken okunuyor, anahtar bir sonraki bağlantıya dek işlemiyordu.
+            launch {
+                settingsRepo.settings.map { it.samsungVpnIndicator }.distinctUntilChanged().collect { on ->
+                    if (on == persistentIndicator) return@collect
+                    persistentIndicator = on
+                    val profile = currentProfile ?: return@collect
+                    if (VpnState.state.value != ConnectionState.Connected) return@collect
+                    runCatching { goForeground(getString(R.string.notification_connected, profile.shortLabel()), Phase.Connected) }
+                        .onFailure { Log.w(TAG, "Bildirim yenilenemedi: ${it.message}") }
+                }
+            }
             settingsRepo.settings
                 .map { TunnelConfig.from(it) to EngineChoice.from(it) }
                 .distinctUntilChanged()
