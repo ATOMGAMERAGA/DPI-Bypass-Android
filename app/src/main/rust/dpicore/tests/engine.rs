@@ -586,3 +586,26 @@ fn low_latency_mode_keeps_bulk_data_intact() {
     }
     writer.join().unwrap();
 }
+
+/// Büyük aktarım sürerken yavaş okuyan hedef: payı dolan yükleme sıraya girer, hiçbir bayt
+/// kaybolmaz ya da yer değiştirmez.
+#[test]
+fn low_latency_uploads_arrive_in_order() {
+    let total = 6 << 20;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let server = serve(move |_, mut s| {
+        let (mut got, mut b) = (0usize, vec![0; 1 << 15]);
+        while got < total {
+            let n = s.read(&mut b).unwrap();
+            assert!(n > 0 && b[..n].iter().enumerate().all(|(i, v)| *v == ((got + i) % 251) as u8));
+            got += n;
+            sleep(Duration::from_millis(5));
+        }
+        tx.send(got).unwrap();
+    });
+    let proxy = Proxy::start("--low-latency -d1");
+    let mut s = proxy.connect(server);
+    let data: Vec<u8> = (0..total).map(|i| (i % 251) as u8).collect();
+    s.write_all(&data).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), total);
+}
