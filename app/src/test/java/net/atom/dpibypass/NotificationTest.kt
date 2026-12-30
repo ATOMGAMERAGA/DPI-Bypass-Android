@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import net.atom.dpibypass.ui.AppEntry
 import net.atom.dpibypass.ui.vpn.VpnView
 import net.atom.dpibypass.util.NotificationUtils
+import net.atom.dpibypass.util.NotificationUtils.LiveUpdateState
 import net.atom.dpibypass.util.NotificationUtils.Phase
 import net.atom.dpibypass.util.searchKey
 import net.atom.dpibypass.vpn.DpiVpnService
@@ -35,6 +36,20 @@ class NotificationTest {
         assertEquals(listOf("Bağlan" to DpiVpnService.ACTION_START), buttons(Phase.Off))
         assertEquals(listOf(DpiVpnService.ACTION_STOP, DpiVpnService.ACTION_PAUSE), buttons(Phase.Connected).map { it.second })
         assertEquals(listOf(DpiVpnService.ACTION_START, DpiVpnService.ACTION_STOP), buttons(Phase.Paused).map { it.second })
+    }
+
+    /** Samsung kapısı kapalıyken ayarlar "Sistem hazır" diyordu; bildirim ise Now Bar'a hiç düşmüyordu. */
+    @Test fun nowBarHelpNamesTheRealObstacle() {
+        fun state(sdk: Int = 36, on: Boolean = true, samsung: Boolean = true, all: Boolean = false, allowed: Boolean? = true) =
+            NotificationUtils.liveUpdateState(sdk, on, samsung, all, allowed)
+        assertEquals(LiveUpdateState.SamsungGate, state())
+        assertEquals(LiveUpdateState.Ready, state(all = true))
+        // One UI 8 ayar açıkken de "false" diyebiliyor.
+        assertEquals(LiveUpdateState.Ready, state(all = true, allowed = false))
+        assertEquals(LiveUpdateState.NotificationsOff, state(on = false))
+        assertEquals(LiveUpdateState.Unsupported, state(sdk = 35, all = true))
+        assertEquals(LiveUpdateState.Blocked, state(samsung = false, allowed = false))
+        assertEquals(LiveUpdateState.Ready, state(samsung = false, allowed = null))
     }
 
     /** Ekrandan basınca süre sınırlı `startForegroundService` kullanılmaz: yavaş telefonda çöktürüyordu. */

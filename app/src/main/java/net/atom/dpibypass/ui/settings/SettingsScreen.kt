@@ -163,15 +163,26 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     onCheckedChange = viewModel::setSamsungVpnIndicator,
                 )
                 AnimatedVisibility(visible = settings.samsungVpnIndicator) {
+                    // Kullanıcı sistem ayarından dönünce metin yeniden okunur.
+                    var live by remember { mutableStateOf(NotificationUtils.liveUpdateState(context)) }
+                    WhileVisible(context) { live = NotificationUtils.liveUpdateState(context) }
                     Column {
                         RowDivider()
                         ListRow(
-                            title = "Now Bar görünmüyor mu?",
-                            subtitle = nowBarHelpText(
-                                remember { NotificationUtils.liveUpdateState(context) }
-                            ),
+                            title = if (live == NotificationUtils.LiveUpdateState.SamsungGate) {
+                                "Now Bar için bir adım daha gerekiyor"
+                            } else {
+                                "Now Bar görünmüyor mu?"
+                            },
+                            subtitle = nowBarHelpText(live),
                             icon = Icons.Rounded.HelpOutline,
-                            onClick = { openNotificationSettings(context) },
+                            onClick = {
+                                if (live == NotificationUtils.LiveUpdateState.SamsungGate) {
+                                    openDeveloperOptions(context)
+                                } else {
+                                    openNotificationSettings(context)
+                                }
+                            },
                             trailing = {
                                 Icon(
                                     Icons.Rounded.ChevronRight,
@@ -641,12 +652,19 @@ private fun rememberUsage(): AppUsage.Snapshot {
  */
 private fun nowBarHelpText(state: NotificationUtils.LiveUpdateState): String = when (state) {
     NotificationUtils.LiveUpdateState.Unsupported ->
-        "Bu Android sürümünde canlı bildirim (Now Bar) mekanizması yok; bildirim " +
-            "normal şekilde görünmeye devam eder."
+        "Now Bar için Android 16 (One UI 8) veya üstü gerekir. Bu telefonda Samsung, Now Bar'ı " +
+            "yalnız kendi seçtiği uygulamalara açıyor; bildirim normal şekilde görünür."
 
     NotificationUtils.LiveUpdateState.NotificationsOff ->
         "Uygulamanın bildirimleri KAPALI — bu hâlde Now Bar'da hiçbir şey çıkamaz. " +
             "Açmak için dokunun."
+
+    NotificationUtils.LiveUpdateState.SamsungGate ->
+        "Samsung, Now Bar'ı varsayılan olarak yalnız kendi seçtiği uygulamalara açıyor. İzin vermek için " +
+            "Geliştirici seçenekleri'nde tüm uygulamalar için canlı bildirimler ayarını (İngilizce adı: " +
+            "Live notifications for all apps) açın, sonra yeniden bağlanın. Dokununca o ekran açılır. " +
+            "Açılmazsa önce Ayarlar → Telefon hakkında → Yazılım bilgileri'nde Yapım numarası'na 7 kez " +
+            "dokunun. Bazı banka uygulamaları geliştirici seçenekleri açıkken çalışmayabilir."
 
     NotificationUtils.LiveUpdateState.Blocked ->
         "Sistem bu uygulama için canlı bildirimleri kapatmış. Ayarlar → Bildirimler → " +
@@ -655,7 +673,8 @@ private fun nowBarHelpText(state: NotificationUtils.LiveUpdateState): String = w
     NotificationUtils.LiveUpdateState.Ready ->
         "Sistem hazır. Uygulama, Now Bar listesine ilk kez BAĞLANDIKTAN sonra düşer " +
             "(sistem, canlı bildirim gönderen uygulamaları o an tanır). Sonra One UI'da " +
-            "Ayarlar → Kilit ekranı ve AOD → Now bar bölümünden açık olduğundan emin olun."
+            "Ayarlar → Kilit ekranı ve AOD → Now bar → Canlı bildirimler → Tümünü gör " +
+            "bölümünden açık olduğundan emin olun."
 }
 
 private fun openNotificationSettings(context: android.content.Context) {
@@ -663,6 +682,11 @@ private fun openNotificationSettings(context: android.content.Context) {
         .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
     runCatching { context.startActivity(intent) }
         .onFailure { openAppDetails(context) }
+}
+
+private fun openDeveloperOptions(context: android.content.Context) {
+    runCatching { context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        .onFailure { openNotificationSettings(context) }
 }
 
 private fun openAppDetails(context: android.content.Context) {

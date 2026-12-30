@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import net.atom.dpibypass.R
@@ -54,8 +55,19 @@ import net.atom.dpibypass.vpn.DpiVpnService
  * olursa olsun doğru olanı gider; sözleşme ileride yine değişirse de kod
  * kendiliğinden uyum sağlar.
  *
+ * SAMSUNG'UN EK KAPISI
+ * Yukarıdaki şartlar sağlansa bile One UI (8.x için bildirildi) üçüncü taraf canlı
+ * bildirimleri yalnız kendi izin listesindeki uygulamalar için Now Bar'a alır.
+ * Listede olmayan bir uygulamanın tek dürüst yolu, kullanıcının geliştirici
+ * seçeneklerinden "Live notifications for all apps" ayarını açmasıdır
+ * (bkz. [liveUpdateState]).
+ *
+ * Bilerek KULLANILMAYAN yol: `android.ongoingActivityNoti.automation` extra'sı bu
+ * listeyi atlatır, ama One UI bildirimi "Gemini" adı ve logosuyla gösterir. VPN
+ * durumunu başka bir ürünün adıyla göstermek kullanıcıyı yanıltır.
+ *
  * Not: Now Bar'ın ayrıca kullanıcı tarafında açık olması gerekir
- * (Ayarlar → Kilit ekranı ve AOD → Now bar).
+ * (Ayarlar → Kilit ekranı ve AOD → Now bar → Canlı bildirimler).
  */
 object NotificationUtils {
 
@@ -319,6 +331,9 @@ object NotificationUtils {
         /** Uygulamanın bildirimleri kapalı — hiçbir gösterge çıkamaz. */
         NotificationsOff,
 
+        /** Samsung: "tüm uygulamalar için canlı bildirimler" geliştirici ayarı açık görünmüyor. */
+        SamsungGate,
+
         /** Kullanıcı bu uygulama için canlı bildirimleri kapatmış. */
         Blocked,
 
@@ -326,19 +341,44 @@ object NotificationUtils {
         Ready,
     }
 
-    fun liveUpdateState(context: Context): LiveUpdateState {
-        if (Build.VERSION.SDK_INT < SDK_ANDROID_16) return LiveUpdateState.Unsupported
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            return LiveUpdateState.NotificationsOff
-        }
-        val manager = context.getSystemService(NotificationManager::class.java)
-            ?: return LiveUpdateState.Unsupported
+    fun liveUpdateState(context: Context): LiveUpdateState = liveUpdateState(
+        sdk = Build.VERSION.SDK_INT,
+        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+        samsung = DeviceInfo.isSamsung(),
+        samsungAllApps = samsungAllAppsEnabled(context),
+        promotionAllowed = canPostPromoted(context),
+    )
+
+    /**
+     * Saf karar. Samsung'da `canPostPromotedNotifications()` cevabına BAKILMAZ: One UI 8,
+     * geliştirici ayarı açıkken de false döndürebiliyor; belirleyici olan o ayardır.
+     */
+    internal fun liveUpdateState(
+        sdk: Int,
+        notificationsEnabled: Boolean,
+        samsung: Boolean,
+        samsungAllApps: Boolean,
+        promotionAllowed: Boolean?,
+    ): LiveUpdateState = when {
+        sdk < SDK_ANDROID_16 -> LiveUpdateState.Unsupported
+        !notificationsEnabled -> LiveUpdateState.NotificationsOff
+        samsung -> if (samsungAllApps) LiveUpdateState.Ready else LiveUpdateState.SamsungGate
+        promotionAllowed == false -> LiveUpdateState.Blocked
+        else -> LiveUpdateState.Ready
+    }
+
+    /** One UI geliştirici seçeneği "Live notifications for all apps". Okunamazsa kapalı sayılır. */
+    private fun samsungAllAppsEnabled(context: Context): Boolean = runCatching {
+        Settings.Secure.getInt(context.contentResolver, "enable_notification_nowbar_test", 0) == 1
+    }.getOrDefault(false)
+
+    private fun canPostPromoted(context: Context): Boolean? {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return null
         // API 36: NotificationManager.canPostPromotedNotifications()
-        val allowed = runCatching {
+        return runCatching {
             NotificationManager::class.java
                 .getMethod("canPostPromotedNotifications")
                 .invoke(manager) as? Boolean
         }.getOrNull()
-        return if (allowed == false) LiveUpdateState.Blocked else LiveUpdateState.Ready
     }
 }
