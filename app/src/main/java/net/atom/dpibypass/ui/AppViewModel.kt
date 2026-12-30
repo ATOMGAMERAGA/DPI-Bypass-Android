@@ -169,13 +169,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     fun checkUpdate() { updates?.checkNow() }
     fun showUpdate() { updates?.show() }
     fun updateLater() { updates?.later() }
-    fun installUpdate() { updates?.downloadAndInstall() }
-    fun cancelUpdate() { updates?.cancelDownload() }
+    fun updateDownloadOpened(opened: Boolean) { if (opened) updates?.downloadOpened() else updates?.downloadNotOpened() }
 
-    /** Ekran öne geldi: izin verildiyse kurulum sürer, zamanı geldiyse yeni sürüm sorulur. */
+    /** Ekran öne geldi: zamanı geldiyse yeni sürüm sorulur. */
     fun onResume() {
         if (updates == null) return
-        updates.onResume()
         viewModelScope.launch {
             val s = repo.settings.first()
             if (s.updateCheck && s.onboardingDone) updates.checkQuietly()
