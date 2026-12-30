@@ -480,7 +480,7 @@ tasks.withType<Test>().configureEach {
     // Test sınıfları birbirinden bağımsızdır; ikisi aynı anda koşar.
     maxParallelForks = 2
     // Düşen testin nedeni CI kaydında da görünsün.
-    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionLogFormat.FULL }
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDeps.get().asFile.absolutePath)
 }
