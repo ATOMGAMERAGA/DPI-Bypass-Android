@@ -24,7 +24,7 @@ v0=play(); end=time.time()+150
 while time.time()<end and play()==v0: time.sleep(5)
 print('play:',v0,'->',play()); time.sleep(25)
 FILES='com.google.android.documentsui'
-sh('shell','appops','set',FILES,'REQUEST_INSTALL_PACKAGES','allow')
+for a in (FILES,'com.android.providers.downloads','com.android.providers.downloads.ui'): print(a,sh('shell',f'appops set {a} REQUEST_INSTALL_PACKAGES allow 2>&1; appops set --uid {a} REQUEST_INSTALL_PACKAGES allow 2>&1').strip()[:80])
 sh('push',f'apks/{name}.apk','/sdcard/Download/deneme.apk',t=120)
 sh('logcat','-c'); print(sh('shell','am','start','-a','android.intent.action.VIEW_DOWNLOADS'))
 seen=None; end=time.time()+150; i=0; done=0
@@ -36,7 +36,9 @@ while time.time()<end:
     if done or 'app installed' in al or 'app not installed' in al: done+=1
     if done>4: break
     if 'harmful' in al or 'blocked to protect' in al: done=1; continue
-    for k in ('scan app','install','update','continue','deneme.apk'):
+    if 'allow from this source' in low:
+        tap(low['allow from this source']); time.sleep(1); sh('shell','input','keyevent','BACK'); continue
+    for k in ('settings','scan app','install','update','continue','deneme.apk'):
         if k in low: tap(low[k]); break
 log=sh('logcat','-d'); open(f'out/{name}.log','w').write(log)
 for l in log.splitlines():
