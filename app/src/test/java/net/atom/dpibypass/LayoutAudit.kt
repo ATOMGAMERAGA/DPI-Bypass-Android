@@ -8,16 +8,20 @@ import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertTrue
 
 /** Ekrandaki her yazı sığmalı: sonu "…" ile kesilen ya da sözcüğün ortasından bölünen yazı hatadır. */
-fun ComposeTestRule.assertTextFits(screen: String) {
+fun ComposeTestRule.assertTextFits(screen: String) = assertNoProblems(textProblems(screen))
+
+fun assertNoProblems(problems: List<String>) =
+    assertTrue("error: düzen: " + problems.joinToString(" | "), problems.isEmpty())
+
+fun ComposeTestRule.textProblems(screen: String): List<String> {
     waitForIdle()
-    val problems = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+    return onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
         .fetchSemanticsNodes()
         .mapNotNull { node ->
             val out = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(out)
             out.firstOrNull()?.let(::problem)
-        }.distinct()
-    assertTrue("error: düzen $screen: " + problems.joinToString(" | "), problems.isEmpty())
+        }.distinct().map { "$screen: $it" }
 }
 
 private fun problem(r: TextLayoutResult): String? {

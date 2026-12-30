@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.home
 
+import net.atom.dpibypass.ui.design.TilePair
 import net.atom.dpibypass.ui.design.WhileVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -7,9 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -370,46 +368,54 @@ fun HomeScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatTile(
-                                label = "Operatör",
-                                // Bağlıyken tünelin kullandığı sağlayıcı; değilken
-                                // o an bağlı olunan ağdan canlı çözülen sağlayıcı.
-                                value = profile?.ispName
-                                    ?: network.label(settings.selectedIsp.displayName),
-                                icon = Icons.Rounded.Router,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                            StatTile(
-                                label = "Yöntem",
-                                // Serbest argüman seçiliyken hazır yöntemin adı gösterilmez: motor onu kullanmaz.
-                                value = profile?.strategyLabel ?: when (EngineChoice.from(settings)) {
-                                    EngineChoice.Auto -> "Oto"
-                                    is EngineChoice.Custom -> "Özel"
-                                    is EngineChoice.Preset -> settings.selectedStrategyId
-                                },
-                                icon = Icons.Rounded.Tune,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatTile(
-                                // En yavaş hedefin TLS el sıkışması; uygulamanın ping'i değildir.
-                                label = "Yanıt süresi",
-                                value = profile?.latencyMs?.let { "$it ms" } ?: "—",
-                                icon = Icons.Rounded.Speed,
-                                valueColor = if (profile?.latencyMs != null) accent else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                            Live {
+                        TilePair(
+                            { tile ->
                                 StatTile(
-                                    label = "Süre",
-                                    value = uptime() ?: "—",
-                                    icon = Icons.Rounded.Timer,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    label = "Operatör",
+                                    // Bağlıyken tünelin kullandığı sağlayıcı; değilken
+                                    // o an bağlı olunan ağdan canlı çözülen sağlayıcı.
+                                    value = profile?.ispName
+                                        ?: network.label(settings.selectedIsp.displayName),
+                                    icon = Icons.Rounded.Router,
+                                    modifier = tile,
                                 )
-                            }
-                        }
+                            },
+                            { tile ->
+                                StatTile(
+                                    label = "Yöntem",
+                                    // Serbest argüman seçiliyken hazır yöntemin adı gösterilmez: motor onu kullanmaz.
+                                    value = profile?.strategyLabel ?: when (EngineChoice.from(settings)) {
+                                        EngineChoice.Auto -> "Otomatik"
+                                        is EngineChoice.Custom -> "Özel"
+                                        is EngineChoice.Preset -> settings.selectedStrategyId
+                                    },
+                                    icon = Icons.Rounded.Tune,
+                                    modifier = tile,
+                                )
+                            },
+                        )
+                        TilePair(
+                            { tile ->
+                                StatTile(
+                                    // En yavaş hedefin TLS el sıkışması; uygulamanın ping'i değildir.
+                                    label = "Yanıt süresi",
+                                    value = profile?.latencyMs?.let { "$it ms" } ?: "—",
+                                    icon = Icons.Rounded.Speed,
+                                    valueColor = if (profile?.latencyMs != null) accent else MaterialTheme.colorScheme.onSurface,
+                                    modifier = tile,
+                                )
+                            },
+                            { tile ->
+                                Live {
+                                    StatTile(
+                                        label = "Süre",
+                                        value = uptime() ?: "—",
+                                        icon = Icons.Rounded.Timer,
+                                        modifier = tile,
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -425,47 +431,55 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // Açıklaması uzun olan kart yanındakinden uzun kalmasın.
-                    Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickAction(
-                            icon = Icons.Rounded.Tune,
-                            title = "En iyisini bul",
-                            caption = "Yöntemleri dener",
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onClick = { onNavigate(Dest.Mode.route) },
-                        )
-                        QuickAction(
-                            icon = Icons.Rounded.Apps,
-                            title = "Uygulamalar",
-                            caption = "Hangilerinde çalışsın?",
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onClick = { onNavigate(Dest.Apps.route) },
-                        )
-                    }
-                    Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickAction(
-                            icon = Icons.Rounded.Forum,
-                            title = "Sadece Discord",
-                            // Açıkken dokunmak önceki uygulama kapsamını geri yükler:
-                            // kullanıcının kendi listesi kalıcı olarak silinmez.
-                            caption = if (discordOnly) {
-                                if (settings.scopeBackupAvailable) "Açık · kapatmak için dokunun" else "Açık"
-                            } else "Yalnızca orada çalışsın",
-                            selected = discordOnly,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onClick = {
-                                haptics.confirm()
-                                if (discordOnly && settings.scopeBackupAvailable) viewModel.restoreScopeBackup()
-                                else viewModel.enableDiscordOnlyMode()
-                            },
-                        )
-                        QuickAction(
-                            icon = Icons.Rounded.Bolt,
-                            title = "Hızlı panel",
-                            caption = "Kısayol ekleyin",
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            onClick = onRequestTile,
-                        )
-                    }
+                    TilePair(
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Tune,
+                                title = "En iyisini bul",
+                                caption = "Yöntemleri dener",
+                                modifier = tile,
+                                onClick = { onNavigate(Dest.Mode.route) },
+                            )
+                        },
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Apps,
+                                title = "Uygulamalar",
+                                caption = "Hangilerinde çalışsın?",
+                                modifier = tile,
+                                onClick = { onNavigate(Dest.Apps.route) },
+                            )
+                        },
+                    )
+                    TilePair(
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Forum,
+                                title = "Sadece Discord",
+                                // Açıkken dokunmak önceki uygulama kapsamını geri yükler:
+                                // kullanıcının kendi listesi kalıcı olarak silinmez.
+                                caption = if (discordOnly) {
+                                    if (settings.scopeBackupAvailable) "Açık · kapatmak için dokunun" else "Açık"
+                                } else "Yalnızca orada çalışsın",
+                                selected = discordOnly,
+                                modifier = tile,
+                                onClick = {
+                                    haptics.confirm()
+                                    if (discordOnly && settings.scopeBackupAvailable) viewModel.restoreScopeBackup()
+                                    else viewModel.enableDiscordOnlyMode()
+                                },
+                            )
+                        },
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Bolt,
+                                title = "Hızlı panel",
+                                caption = "Kısayol ekleyin",
+                                modifier = tile,
+                                onClick = onRequestTile,
+                            )
+                        },
+                    )
                 }
 
                 VSpace(10.dp)

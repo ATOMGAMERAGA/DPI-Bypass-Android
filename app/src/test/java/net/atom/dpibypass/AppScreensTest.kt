@@ -93,13 +93,15 @@ class AppScreensTest {
     private fun tab(label: String) = compose.onNode(hasContentDescriptionExactly(label))
 
     private fun tour(name: String, theme: ThemePref, fontScale: Float = 1f) = app(name, theme, fontScale) { shot ->
+        val problems = mutableListOf<String>()
         for (label in listOf("Durum", "Strateji", "Uygulamalar", "Ayarlar")) {
             tab(label).performClick()
             tab(label).assertIsSelected()
             assertNoSocialAccess()
-            compose.assertTextFits("$name/$label")
+            problems += compose.textProblems("$name/$label")
             shot(label.lowercase().replace(" ", "-").replace("ş", "s"))
         }
+        assertNoProblems(problems)
     }
 
     /** Sosyal Erişim'in kodu durur ama hiçbir sayfadan görünmez, açılamaz. */

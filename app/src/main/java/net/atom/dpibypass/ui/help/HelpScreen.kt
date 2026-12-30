@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.help
 
+import net.atom.dpibypass.ui.design.TilePair
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -7,9 +8,6 @@ import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -191,14 +189,22 @@ private fun SpeedCard(result: SpeedResult?, connected: Boolean, onRun: () -> Uni
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (result != null) {
-                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("İndirme", mbps(result.downMbps), Modifier.weight(1f).fillMaxHeight())
-                    StatTile("Yükleme", mbps(result.upMbps), Modifier.weight(1f).fillMaxHeight())
-                }
-                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Ping (boşta)", ms(result.ping), Modifier.weight(1f).fillMaxHeight())
-                    StatTile("Ping (dolu hat)", ms(listOfNotNull(result.pingDown, result.pingUp).maxOrNull()), Modifier.weight(1f).fillMaxHeight())
-                }
+                TilePair(
+                    { tile ->
+                        StatTile("İndirme", mbps(result.downMbps), modifier = tile)
+                    },
+                    { tile ->
+                        StatTile("Yükleme", mbps(result.upMbps), modifier = tile)
+                    },
+                )
+                TilePair(
+                    { tile ->
+                        StatTile("Ping (boşta)", ms(result.ping), modifier = tile)
+                    },
+                    { tile ->
+                        StatTile("Ping (dolu hat)", ms(listOfNotNull(result.pingDown, result.pingUp).maxOrNull()), modifier = tile)
+                    },
+                )
             }
             Text(
                 text = when (result?.step) {

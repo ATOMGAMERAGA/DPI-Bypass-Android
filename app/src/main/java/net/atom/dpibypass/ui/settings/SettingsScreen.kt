@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.settings
 
+import net.atom.dpibypass.ui.design.TilePair
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
@@ -7,12 +8,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -548,35 +546,43 @@ private fun UsageCard() {
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    label = "İndirilen",
-                    value = AppUsage.formatBytes(traffic.rxBytes),
-                    icon = Icons.Rounded.Download,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                StatTile(
-                    label = "Gönderilen",
-                    value = AppUsage.formatBytes(traffic.txBytes),
-                    icon = Icons.Rounded.Upload,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
-            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    label = "Toplam veri",
-                    value = AppUsage.formatBytes(traffic.totalBytes),
-                    icon = Icons.Rounded.DataUsage,
-                    valueColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-                StatTile(
-                    label = "İşlemci süresi",
-                    value = AppUsage.formatDuration(usage.cpuTimeMs),
-                    icon = Icons.Rounded.Memory,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
-            }
+            TilePair(
+                { tile ->
+                    StatTile(
+                        label = "İndirilen",
+                        value = AppUsage.formatBytes(traffic.rxBytes),
+                        icon = Icons.Rounded.Download,
+                        modifier = tile,
+                    )
+                },
+                { tile ->
+                    StatTile(
+                        label = "Gönderilen",
+                        value = AppUsage.formatBytes(traffic.txBytes),
+                        icon = Icons.Rounded.Upload,
+                        modifier = tile,
+                    )
+                },
+            )
+            TilePair(
+                { tile ->
+                    StatTile(
+                        label = "Toplam veri",
+                        value = AppUsage.formatBytes(traffic.totalBytes),
+                        icon = Icons.Rounded.DataUsage,
+                        valueColor = MaterialTheme.colorScheme.primary,
+                        modifier = tile,
+                    )
+                },
+                { tile ->
+                    StatTile(
+                        label = "İşlemci süresi",
+                        value = AppUsage.formatDuration(usage.cpuTimeMs),
+                        icon = Icons.Rounded.Memory,
+                        modifier = tile,
+                    )
+                },
+            )
         }
         RowDivider()
         Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
