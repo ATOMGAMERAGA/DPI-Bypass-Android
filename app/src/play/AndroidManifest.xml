@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Yalnız Google Play sürümünde geçerli farklar (bkz. app/build.gradle.kts, "play").
+     Güncelleme Play'den gelir: uygulama APK indirip kuramaz, yeni sürüm soramaz. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+
+    <!-- Play bu ikisini ayrıca inceler ve daha dar bir yol varken kabul etmez.
+         Uygulama listesi aşağıdaki sorguyla, pil ayarı sistemin kendi sayfasıyla çözülür. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+
+    <queries>
+        <!-- Ana ekranda simgesi olan her uygulama (telefon ve televizyon). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application>
+        <receiver android:name=".update.UpdateReceiver" tools:node="remove" />
+    </application>
+</manifest>

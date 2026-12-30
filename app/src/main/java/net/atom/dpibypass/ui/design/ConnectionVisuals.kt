@@ -41,7 +41,7 @@ fun connectionIcon(state: ConnectionState): ImageVector = when (state) {
 fun connectionLabel(state: ConnectionState): String = when (state) {
     ConnectionState.Connected -> "BAĞLI"
     ConnectionState.Connecting -> "BAĞLANIYOR"
-    ConnectionState.Testing -> "TEST EDİLİYOR"
+    ConnectionState.Testing -> "HAZIRLANIYOR"
     ConnectionState.Failed -> "TEKRAR DENE"
     ConnectionState.Disconnected -> "BAĞLAN"
 }
@@ -49,17 +49,17 @@ fun connectionLabel(state: ConnectionState): String = when (state) {
 /** Durumu düz Türkçe anlatan cümle — teknik terim yok. */
 fun connectionHeadline(state: ConnectionState): String = when (state) {
     ConnectionState.Connected -> "Koruma açık"
-    ConnectionState.Connecting -> "Tünel kuruluyor"
-    ConnectionState.Testing -> "En hızlı yöntem aranıyor"
+    ConnectionState.Connecting -> "Bağlanıyor"
+    ConnectionState.Testing -> "Size en uygun ayar aranıyor"
     ConnectionState.Failed -> "Bağlanılamadı"
     ConnectionState.Disconnected -> "Koruma kapalı"
 }
 
 fun connectionSupport(state: ConnectionState): String = when (state) {
-    ConnectionState.Connected -> "Engellenen siteler bu cihazda açılır."
-    ConnectionState.Connecting -> "Yerel tünel ve DNS hazırlanıyor…"
-    ConnectionState.Testing -> "Stratejiler tek tek deneniyor, en düşük gecikmeli seçilecek."
-    ConnectionState.Failed -> "Farklı bir strateji deneyin ya da tekrar bağlanın."
+    ConnectionState.Connected -> "Engellenen siteler ve uygulamalar artık açılır."
+    ConnectionState.Connecting -> "Birkaç saniye sürer."
+    ConnectionState.Testing -> "Bu, ilk bağlanışta biraz sürebilir. Sonraki bağlantılar daha hızlı olur."
+    ConnectionState.Failed -> "İnternetinizi kontrol edip yeniden deneyin."
     ConnectionState.Disconnected -> "Bağlanmak için büyük düğmeye dokunun."
 }
 

@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import net.atom.dpibypass.data.ActiveProfile
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.data.SettingsRepository
 import net.atom.dpibypass.data.ThemePref
@@ -96,6 +97,7 @@ class AppScreensTest {
             tab(label).performClick()
             tab(label).assertIsSelected()
             assertNoSocialAccess()
+            compose.assertTextFits("$name/$label")
             shot(label.lowercase().replace(" ", "-").replace("ş", "s"))
         }
     }
@@ -241,6 +243,26 @@ class AppScreensTest {
             await { runBlocking { EngineChoice.from(repo.settings.first()) } == EngineChoice.Preset(preset.id) }
         }
         runBlocking { repo.run { setOperationMode(OperationMode.Auto); setAdvancedArgs(""); setSelectedStrategy("P1") } }
+    }
+
+    /** Güncelleme denetimi Ayarlar'ın başındadır: kaydırmadan görünür. */
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun updateCheckIsAtTheTopOfSettings() = app("guncelleme-denetimi", ThemePref.Light) { _ ->
+        tab("Ayarlar").performClick()
+        compose.onNodeWithText("Güncellemeleri kontrol et").assertIsDisplayed()
+    }
+
+    /** Ana ekranın bütün durumları dar ekranda, büyük yazıyla da okunur. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun everyHomeStateFits() = app("durumlar", ThemePref.Dark, 1.3f) { shot ->
+        val profile = ActiveProfile("P2", "Örnek", "Turkcell Superonline", 134, coverage = "4/6 hedef")
+        for (state in ConnectionState.entries) {
+            VpnState.update(state, profile.takeIf { state == ConnectionState.Connected })
+            compose.assertTextFits("durum/$state")
+            shot(state.name.lowercase())
+            if (state == ConnectionState.Connected) compose.onNodeWithText("Kontrol edilen 6 siteden 4 tanesi açılıyor").assertExists()
+        }
+        VpnState.update(ConnectionState.Disconnected, null)
     }
 
     /** VPN izni verilmeyince ekran susmaz. */

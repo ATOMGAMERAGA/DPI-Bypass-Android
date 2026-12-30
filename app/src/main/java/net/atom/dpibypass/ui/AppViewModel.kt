@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import net.atom.dpibypass.BuildConfig
 import net.atom.dpibypass.isp.networkChanges
 import net.atom.dpibypass.util.HostList
 import net.atom.dpibypass.util.searchKey
@@ -162,16 +163,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app), net.atom.dpibypass
     override suspend fun saveSocialMode(mode: net.atom.dpibypass.social.TestMode) { repo.setSocialAccessMode(mode) }
 
     // ---- uygulama içi güncelleme ----
-    private val updates = UpdateCenter.get(app)
-    val update: StateFlow<UpdateState> = updates.state
-    fun checkUpdate() = updates.checkNow()
-    fun showUpdate() = updates.show()
-    fun updateLater() = updates.later()
-    fun installUpdate() = updates.downloadAndInstall()
-    fun cancelUpdate() = updates.cancelDownload()
+    // Google Play sürümünde hiç kurulmaz: orada yalnız Play günceller, uygulama yeni sürüm sormaz.
+    private val updates = if (BuildConfig.SELF_UPDATE) UpdateCenter.get(app) else null
+    val update: StateFlow<UpdateState> = updates?.state ?: MutableStateFlow(UpdateState())
+    fun checkUpdate() { updates?.checkNow() }
+    fun showUpdate() { updates?.show() }
+    fun updateLater() { updates?.later() }
+    fun installUpdate() { updates?.downloadAndInstall() }
+    fun cancelUpdate() { updates?.cancelDownload() }
 
     /** Ekran öne geldi: izin verildiyse kurulum sürer, zamanı geldiyse yeni sürüm sorulur. */
     fun onResume() {
+        if (updates == null) return
         updates.onResume()
         viewModelScope.launch {
             val s = repo.settings.first()

@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import net.atom.dpibypass.BuildConfig
 import net.atom.dpibypass.R
 import net.atom.dpibypass.data.ActiveProfile
 import net.atom.dpibypass.data.ConnectionState
@@ -602,6 +603,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
 
     /** Uygulamayı hiç açmayıp yalnız kısayolu kullananlar da yeni sürümden haberdar olsun. */
     private fun startUpdateWatcher() {
+        if (!BuildConfig.SELF_UPDATE) return
         updateJob?.cancel()
         updateJob = lifecycleScope.launch {
             delay(UPDATE_FIRST_CHECK_MS)

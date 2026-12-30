@@ -19,4 +19,6 @@ APP_PLATFORM := android-26
 APP_ABI := arm64-v8a armeabi-v7a x86_64
 APP_CFLAGS := -O3 -DPKGNAME=net/atom/dpibypass/engine
 APP_CPPFLAGS := -O3 -std=c++11
+# Android 15'in 16 KB sayfalı cihazları için hizalama; Google Play de şart koşar.
+APP_LDFLAGS := -Wl,-z,max-page-size=16384
 NDK_TOOLCHAIN_VERSION := clang

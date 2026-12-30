@@ -7,6 +7,9 @@ import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -188,13 +191,13 @@ private fun SpeedCard(result: SpeedResult?, connected: Boolean, onRun: () -> Uni
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (result != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("İndirme", mbps(result.downMbps), Modifier.weight(1f))
-                    StatTile("Yükleme", mbps(result.upMbps), Modifier.weight(1f))
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("İndirme", mbps(result.downMbps), Modifier.weight(1f).fillMaxHeight())
+                    StatTile("Yükleme", mbps(result.upMbps), Modifier.weight(1f).fillMaxHeight())
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Ping (boşta)", ms(result.ping), Modifier.weight(1f))
-                    StatTile("Ping (dolu hat)", ms(listOfNotNull(result.pingDown, result.pingUp).maxOrNull()), Modifier.weight(1f))
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("Ping (boşta)", ms(result.ping), Modifier.weight(1f).fillMaxHeight())
+                    StatTile("Ping (dolu hat)", ms(listOfNotNull(result.pingDown, result.pingUp).maxOrNull()), Modifier.weight(1f).fillMaxHeight())
                 }
             }
             Text(
@@ -269,6 +272,11 @@ fun rememberBatteryLimited(): Boolean {
 
 @SuppressLint("BatteryLife")
 fun requestBatteryExemption(context: Context) {
+    // Google Play sürümünde tek dokunuşluk izin istenmez; sistemin kendi pil listesi açılır.
+    if (!BuildConfig.SELF_UPDATE) {
+        runCatching { context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        return
+    }
     val direct = Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:${context.packageName}"))
     runCatching { context.startActivity(direct) }.onFailure {
         runCatching { context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }

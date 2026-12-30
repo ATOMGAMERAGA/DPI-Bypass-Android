@@ -63,6 +63,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest --stacktrace --console=plain 2>&1 | tee gradle-test.log
+          ./gradlew testPlayUnitTest --tests '*PlayVersionTest' -PallowDebugSigning=true --stacktrace --console=plain 2>&1 | tee -a gradle-test.log
 
       - name: Test hatasını kontrol kayıtlarına ekle
         if: failure()
@@ -81,6 +82,14 @@ jobs:
               print(f'::error title=Gradle test diagnosis::{escaped}')
           PY
 
+      - name: Ekran görüntülerini yükle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ekran-goruntuleri
+          path: app/build/outputs/app-screenshots/*.png
+          if-no-files-found: warn
+
       - name: Lint
         run: ./gradlew lintDebug --stacktrace
 
@@ -93,3 +102,18 @@ jobs:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
+
+      # Google Play sürümü her değişiklikte derlenir ki yayın günü sürpriz çıkmasın.
+      # Debug imzalıdır; Play'e verilecek dosyayı release.yml üretir.
+      - name: Google Play sürümünü derle ve denetle
+        run: |
+          set -o pipefail
+          ./gradlew assemblePlay bundlePlay -PallowDebugSigning=true --stacktrace --console=plain 2>&1 | tee gradle-play.log
+          tests/verify-play.sh app/build/outputs/apk/play/app-play.apk app/build/outputs/bundle/play/app-play.aab
+
+      - name: Play derleme hatasını kontrol kayıtlarına ekle
+        if: failure()
+        run: |
+          [ -f gradle-play.log ] || exit 0
+          grep -E 'error:|^e:|What went wrong|Caused by:|^ERROR|Missing class' -A2 gradle-play.log | head -40 \
+            | sed 's/%/%25/g' | awk 'BEGIN{printf "::error title=Play build::"}{printf "%s%%0A",$0}END{print ""}'

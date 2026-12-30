@@ -85,7 +85,7 @@ object WgEngine {
      */
     @Synchronized
     fun acquire(owner: String, config: WireGuardConfig, resolve: (String) -> List<String>): String? {
-        if (!WgNative.available) return fail(config, "Bu derlemede WireGuard motoru yok. Resmî sürümü (GitHub Releases) kur.")
+        if (!WgNative.available) return fail(config, "Bu derlemede WireGuard motoru yok. Uygulamayı güncelle ya da yeniden kur.")
         val ip = endpointIp(config.endpointHost, resolve)
             ?: return fail(config, "Sunucu adı çözülemedi: ${config.endpointHost}. İnternet bağlantını kontrol et ya da başka bir konum için dosya indir.")
         val uapi = config.toUapi(ip)

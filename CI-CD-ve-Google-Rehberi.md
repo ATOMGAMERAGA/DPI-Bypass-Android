@@ -104,6 +104,12 @@ Eğer Play Store'a koymak istersen:
 3. **VpnService kullanan uygulamalar** için Play politikası: VPN'i uygulamanın **çekirdek işlevi** olarak kullanmalı ve Console'da **"VPN" beyanını/deklarasyonunu** doldurmalısın (gizlilik politikası, verinin ne yapıldığı vb.).
 4. Uyarı: DPI-bypass/anti-sansür bir VPN uygulaması Play incelemesinde **takılabilir** (bölgesel yasal hassasiyet). Reddedilirse tek yol sideload'dur.
 
+**Google Play dosyası nerede?** Her "Release" çalıştırması normal APK'nın yanında Play dosyasını da üretir: Actions → Release → ilgili çalıştırma → **Artifacts** → `DPIBypass-X.Y.Z-GooglePlay` (90 gün saklanır).
+- `…-GooglePlay.aab` Play Console'a yüklenen dosyadır; Play yeni uygulamalarda APK değil AAB ister.
+- `…-GooglePlay-deneme.apk` aynı uygulamayı telefonda denemek içindir. Normal sürümle aynı paket adını taşır, onun yerine kurulur.
+- Bu sürüm kendini güncellemez ve yeni sürüm sormaz; güncellemeyi Play yapar. GitHub Release sayfasına eklenmez, kurulu uygulamalara güncelleme olarak gitmez.
+- Play'e ilk yüklemede "kendi imza anahtarını kullan" seçilirse GitHub ve Play sürümleri aynı imzayı taşır ve birbirinin üzerine kurulabilir. Google'a anahtar ürettirilirse geçiş için uygulamayı kaldırmak gerekir. Bu seçim sonradan kolay değişmez.
+
 **Öneri (bu uygulama için gerçekçi yol):**
 - Dağıtımı **GitHub Releases** üzerinden yap (zaten `release.yml` bunu üretiyor). Kullanıcılar APK'yı indirip kurar.
 - Otomatik güncelleme için kullanıcılara **Obtainium** öner: GitHub Releases'i kaynak gösterip yeni sürümde otomatik bildirir/günceller. (Kendi güncelleyicini yazmana gerek kalmaz.)

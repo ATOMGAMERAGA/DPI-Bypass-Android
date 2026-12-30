@@ -44,7 +44,7 @@ val allowDebugSigning =
 
 android {
     namespace = "net.atom.dpibypass"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
@@ -53,6 +53,9 @@ android {
         targetSdk = 35       // Android 15
         versionName = versionNameProp
         versionCode = versionCodeProp
+
+        // Uygulama kendi güncellemesini GitHub'dan sorar mı? Google Play sürümünde kapalıdır.
+        buildConfigField("boolean", "SELF_UPDATE", "true")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -95,6 +98,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // Google Play sürümü: normal sürümle aynı uygulama, ama kendini güncellemez ve
+        // Play'in ayrıca incelediği izinleri istemez (bkz. src/play/AndroidManifest.xml).
+        // Play'e giden dosya: ./gradlew bundlePlay → app/build/outputs/bundle/play
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -142,6 +153,12 @@ android {
         includeInApk = false
         includeInBundle = false
     }
+}
+
+// Google Play yeni uygulamalarda Android 16'yı (API 36) hedeflemeyi şart koşuyor. Normal
+// APK 35'te kalır: hedefi değiştirmek davranışı da değiştirir, orada gerek yok.
+androidComponents {
+    beforeVariants(selector().withBuildType("play")) { it.targetSdk = 36 }
 }
 
 dependencies {
@@ -462,6 +479,8 @@ tasks.withType<Test>().configureEach {
     dependsOn(prepareRobolectricDeps)
     // Test sınıfları birbirinden bağımsızdır; ikisi aynı anda koşar.
     maxParallelForks = 2
+    // Düşen testin nedeni CI kaydında da görünsün.
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionLogFormat.FULL }
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricDeps.get().asFile.absolutePath)
 }
@@ -510,7 +529,10 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
 // preReleaseBuild: release varyantının en erken adımı — kapı, paketleme başlamadan
 // önce kapanır. packageRelease* de ayrıca bağlanır (emniyet kemeri).
 tasks.matching {
-    it.name in setOf("preReleaseBuild", "packageRelease", "packageReleaseBundle")
+    it.name in setOf(
+        "preReleaseBuild", "packageRelease", "packageReleaseBundle",
+        "prePlayBuild", "packagePlay", "packagePlayBundle",
+    )
 }.configureEach {
     dependsOn(verifyReleaseSigning)
 }

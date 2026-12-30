@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
+import net.atom.dpibypass.BuildConfig
 import net.atom.dpibypass.R
 import android.widget.Toast
 import android.Manifest
@@ -170,7 +171,7 @@ class MainActivity : ComponentActivity() {
 
     /** "Yeni sürüm" bildirimine dokunuldu. */
     private fun handle(intent: Intent?) {
-        if (intent?.action == ACTION_UPDATE) viewModel.showUpdate()
+        if (BuildConfig.SELF_UPDATE && intent?.action == ACTION_UPDATE) viewModel.showUpdate()
     }
 
     private val updateActions by lazy {
@@ -328,7 +329,7 @@ private fun AppRoot(
                 }
 
                 val update by viewModel.update.collectAsStateWithLifecycle()
-                if (update.ask && conflict == null && settings.loaded && settings.onboardingDone) {
+                if (BuildConfig.SELF_UPDATE && update.ask && conflict == null && settings.loaded && settings.onboardingDone) {
                     UpdateDialog(update, updateActions)
                 }
 

@@ -473,7 +473,7 @@ private fun VpnHero(
     val provider = config?.provider?.label ?: "VPN"
     data class H(val title: String, val body: String, val tint: Color, val icon: ImageVector)
     val h = when (headline) {
-        VpnHeadline.NO_ENGINE -> H("Bu derlemede yok", "WireGuard motoru bu APK'ya girmemiş. GitHub Releases'teki resmî sürümü kur.", scheme.error, Icons.Rounded.ErrorOutline)
+        VpnHeadline.NO_ENGINE -> H("Bu derlemede yok", "VPN bölümü bu sürümde eksik. Uygulamayı güncelle ya da yeniden kur.", scheme.error, Icons.Rounded.ErrorOutline)
         VpnHeadline.NEED_CONFIG -> H("Yapılandırma gerekli", "Proton VPN (ücretsiz) ya da Windscribe'dan WireGuard dosyasını al ve aşağıdan ekle.", scheme.primary, Icons.Rounded.VpnKey)
         VpnHeadline.OFF -> H("Kapalı", "$provider eklendi ama kapalı. Aç: seçtiğin uygulamalar VPN'den gitsin.", scheme.onSurfaceVariant, Icons.Rounded.VpnKey)
         VpnHeadline.NEED_ROUTES -> H("Uygulama seç", "VPN'den geçecek uygulamaları 3. adımda seç" +
