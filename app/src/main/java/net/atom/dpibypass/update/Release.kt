@@ -27,12 +27,10 @@ data class Release(
     val apkUrl: String,
     /** Bilinmiyorsa 0. */
     val sizeBytes: Long = 0,
-    /** GitHub'ın bildirdiği SHA-256; bilinmiyorsa null (imza denetimi yine yapılır). */
-    val sha256: String? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("version", version.toString()).put("notes", JSONArray(notes))
-        .put("url", apkUrl).put("size", sizeBytes).put("sha256", sha256 ?: "")
+        .put("url", apkUrl).put("size", sizeBytes)
         .toString()
 
     companion object {
@@ -44,7 +42,6 @@ data class Release(
                 notes = List(notes.length()) { notes.getString(it) },
                 apkUrl = o.getString("url"),
                 sizeBytes = o.getLong("size"),
-                sha256 = o.getString("sha256").ifEmpty { null },
             )
         }.getOrNull()
     }
@@ -74,7 +71,6 @@ object Releases {
             notes = newer.flatMap { (_, r) -> notes(if (r.isNull("body")) "" else r.optString("body")) }.distinct().take(MAX_NOTES),
             apkUrl = asset.getString("browser_download_url"),
             sizeBytes = asset.optLong("size"),
-            sha256 = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase(),
         )
     }
 

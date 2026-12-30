@@ -14,7 +14,6 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -175,16 +174,16 @@ class MainActivity : ComponentActivity() {
 
     private val updateActions by lazy {
         UpdateActions(
-            install = viewModel::installUpdate,
-            later = viewModel::updateLater,
-            cancel = viewModel::cancelUpdate,
-            openPermission = {
-                val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-                runCatching { startActivity(page) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } }
+            download = {
+                viewModel.update.value.release?.let { viewModel.updateDownloadOpened(openUrl(it.apkUrl)) }
             },
-            openPage = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Releases.PAGE))) } },
+            later = viewModel::updateLater,
+            openPage = { openUrl(Releases.PAGE) },
         )
     }
+
+    private fun openUrl(url: String): Boolean =
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
 
     /**
      * Bağlan: VPN izni gerekiyorsa iste, yoksa doğrudan başlat. Başka bir VPN

@@ -15,10 +15,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Uygulama içi güncelleme: APK'yı Android'in paket yükleyicisine vermek için.
-         İkincisi, uygulamanın KENDİ güncellemesinde tekrar onay sorulmamasını sağlar (Android 12+). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Paket kurma izinleri (REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION)
+         bilerek yok: Play Protect, mağaza dışından gelip uygulama kurabilen APK'ları zararlı
+         sayabiliyor. Güncelleme dosyasını tarayıcı indirir. -->
 
     <!-- Split tunneling için yüklü uygulamaları listelemek gerekir. Anti-sansür
          VPN aracı olarak bu meşrudur; GitHub Releases ile dağıtılır. -->
@@ -112,7 +111,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Güncellemenin sonucu ve yeni sürümün ilk açılışı -->
+        <!-- Yeni sürümün ilk çalışması: bildirim ve yeniden bağlanma -->
         <receiver
             android:name=".update.UpdateReceiver"
             android:exported="false">
