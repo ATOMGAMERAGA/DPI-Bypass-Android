@@ -288,7 +288,7 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                 SavedTextField(
                     value = settings.extraBlockedHosts,
                     onSave = viewModel::setExtraBlockedHosts,
-                    placeholder = "discord.com, media.discordapp.net",
+                    placeholder = "discord.com, roblox.com",
                     singleLine = false,
                 )
             }

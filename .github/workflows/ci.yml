@@ -90,21 +90,6 @@ jobs:
           path: app/build/outputs/app-screenshots/*.png
           if-no-files-found: warn
 
-      - name: GECICI ekran dokumu
-        if: always()
-        run: |
-          pip install -q pillow
-          python3 - <<'PY'
-          import base64, io, glob, os
-          from PIL import Image
-          for f in sorted(glob.glob('app/build/outputs/app-screenshots/*.png')):
-              n = os.path.basename(f)
-              if 'yolda' in n or 'halka' in n: continue
-              im = Image.open(f).convert('RGB'); im.thumbnail((420, 900))
-              b = io.BytesIO(); im.save(b, 'JPEG', quality=70)
-              print('IMG', n, base64.b64encode(b.getvalue()).decode())
-          PY
-
       - name: Lint
         run: ./gradlew lintDebug --stacktrace
 
