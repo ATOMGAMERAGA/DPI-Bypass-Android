@@ -502,7 +502,7 @@ fun AppTextField(
                             text = placeholder,
                             style = textStyle,
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
+                            maxLines = if (singleLine) 1 else 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

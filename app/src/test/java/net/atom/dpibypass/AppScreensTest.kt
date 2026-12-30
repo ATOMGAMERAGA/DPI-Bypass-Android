@@ -249,7 +249,10 @@ class AppScreensTest {
 
     /** Güncelleme denetimi Ayarlar'ın başındadır: kaydırmadan görünür. */
     @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
-    fun updateCheckIsAtTheTopOfSettings() = app("guncelleme-denetimi", ThemePref.Light) { _ ->
+    fun updateCheckIsAtTheTopOfSettings() = app("guncelleme-denetimi", ThemePref.Light) { shot ->
+        repeat(4) { scrollPage(); compose.waitForIdle() }
+        compose.onNodeWithText("İnternet hızınızı artırabilir").assertIsDisplayed()
+        shot("durum-alt")
         tab("Ayarlar").performClick()
         compose.onNodeWithText("Güncellemeleri kontrol et").assertIsDisplayed()
     }

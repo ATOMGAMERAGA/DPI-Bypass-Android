@@ -353,7 +353,7 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     )
                     VSpace(14.dp)
                     AppButton(
-                        text = "Pil optimizasyonunu kapat",
+                        text = "Pil kısıtını kaldır",
                         onClick = { requestBatteryExemption(context) },
                         tone = ButtonTone.Tonal,
                         modifier = Modifier.fillMaxWidth(),
