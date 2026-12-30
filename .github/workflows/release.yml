@@ -156,13 +156,13 @@ jobs:
           echo "SIGNING_KIND=release" >> "$GITHUB_ENV"
           echo "Keystore doğrulandı — RESMİ imza ile derlenecek."
 
-      - name: Release APK derle
+      - name: Release APK ve Google Play dosyasını derle
         env:
           # RELEASE_STORE_FILE ve ALLOW_DEBUG_SIGNING önceki adımda GITHUB_ENV'e yazılır.
           RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --stacktrace
+        run: ./gradlew assembleRelease assemblePlay bundlePlay --stacktrace
 
       - name: İmzayı doğrula ve APK'yı adlandır
         run: |
@@ -184,6 +184,25 @@ jobs:
           # İmza sahibini logla — hangi anahtarla çıktığı sürüm kaydında görünsün.
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
           "$APKSIGNER" verify --print-certs "$OUT" | grep -E 'Signer #1 (certificate DN|certificate SHA-256 digest)' || true
+
+      # Google Play dosyaları GitHub Release'e EKLENMEZ: kurulu sürümler oradaki ilk .apk'yı
+      # güncelleme diye indirir. Yalnız bu çalıştırmanın sayfasında (Artifacts) dururlar.
+      # Play'e yüklenecek dosya .aab'dir; .apk yalnız telefonda denemek içindir.
+      - name: Google Play dosyalarını denetle ve adlandır
+        run: |
+          mkdir -p dist-play
+          V="${{ steps.release_version.outputs.version }}"
+          [ "$SIGNING_KIND" = "debug" ] && V="$V-TEST-debugsigned"
+          cp app/build/outputs/bundle/play/app-play.aab "dist-play/DPIBypass-$V-GooglePlay.aab"
+          cp app/build/outputs/apk/play/app-play.apk "dist-play/DPIBypass-$V-GooglePlay-deneme.apk"
+          tests/verify-play.sh dist-play/*.apk dist-play/*.aab
+
+      - name: Google Play dosyalarını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: DPIBypass-${{ steps.release_version.outputs.version }}-GooglePlay
+          path: dist-play/*
+          retention-days: 90
 
       # --- Debug imzalı test çalıştırması: sürüm bump / tag / release YOK. ---
       - name: Test APK'sını artifact olarak yükle (yalnızca debug imza)

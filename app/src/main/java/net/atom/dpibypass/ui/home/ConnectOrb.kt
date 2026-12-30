@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -48,6 +49,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -371,6 +374,9 @@ private fun OrbContent(
     spin: () -> Float,
     busy: Boolean,
 ) {
+    // Dairenin boyu sabittir: yazı çok büyütülünce "BAĞLANIYOR" ortadan bölünüp taşardı.
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedContent(
             targetState = state,
@@ -416,5 +422,6 @@ private fun OrbContent(
                 color = onColor.copy(alpha = 0.85f),
             )
         }
+    }
     }
 }

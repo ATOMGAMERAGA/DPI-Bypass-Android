@@ -140,8 +140,8 @@ fun AppButton(
     tone: ButtonTone = ButtonTone.Primary,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    // Büyük yazı boyutunda uzun etiket kesilmesin diye rehber sayfaları satır sayısını artırır.
-    maxLines: Int = 1,
+    // Dar ekranda ya da büyük yazıda uzun etiket kesilmez, ikinci satıra iner.
+    maxLines: Int = 2,
 ) {
     val scheme = MaterialTheme.colorScheme
     val stateColors = LocalStateColors.current
@@ -246,6 +246,9 @@ fun <T> SegmentedControl(
     val haptics = rememberHaptics()
     val density = LocalDensity.current
 
+    // Yazı çok büyütülmüşse ikona yer kalmaz; etiketin okunması ikondan önemlidir.
+    val showIcons = density.fontScale < 1.5f
+
     var widthPx by remember { mutableStateOf(0) }
     val index = options.indexOfFirst { it.value == selected }.coerceAtLeast(0)
     val itemWidthPx = if (options.isEmpty()) 0f else widthPx.toFloat() / options.size
@@ -322,7 +325,7 @@ fun <T> SegmentedControl(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (option.icon != null) {
+                    if (option.icon != null && showIcons) {
                         Icon(option.icon, contentDescription = null, tint = color, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(7.dp))
                     }
@@ -499,7 +502,7 @@ fun AppTextField(
                             text = placeholder,
                             style = textStyle,
                             color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
+                            maxLines = if (singleLine) 1 else 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

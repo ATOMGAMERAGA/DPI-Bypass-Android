@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import net.atom.dpibypass.data.ActiveProfile
 import net.atom.dpibypass.data.ConnectionState
 import net.atom.dpibypass.data.SettingsRepository
 import net.atom.dpibypass.data.ThemePref
@@ -92,12 +93,15 @@ class AppScreensTest {
     private fun tab(label: String) = compose.onNode(hasContentDescriptionExactly(label))
 
     private fun tour(name: String, theme: ThemePref, fontScale: Float = 1f) = app(name, theme, fontScale) { shot ->
+        val problems = mutableListOf<String>()
         for (label in listOf("Durum", "Strateji", "Uygulamalar", "Ayarlar")) {
             tab(label).performClick()
             tab(label).assertIsSelected()
             assertNoSocialAccess()
+            problems += compose.textProblems("$name/$label")
             shot(label.lowercase().replace(" ", "-").replace("ş", "s"))
         }
+        assertNoProblems(problems)
     }
 
     /** Sosyal Erişim'in kodu durur ama hiçbir sayfadan görünmez, açılamaz. */
@@ -241,6 +245,29 @@ class AppScreensTest {
             await { runBlocking { EngineChoice.from(repo.settings.first()) } == EngineChoice.Preset(preset.id) }
         }
         runBlocking { repo.run { setOperationMode(OperationMode.Auto); setAdvancedArgs(""); setSelectedStrategy("P1") } }
+    }
+
+    /** Güncelleme denetimi Ayarlar'ın başındadır: kaydırmadan görünür. */
+    @Test @Config(qualifiers = "w360dp-h760dp-xhdpi")
+    fun updateCheckIsAtTheTopOfSettings() = app("guncelleme-denetimi", ThemePref.Light) { shot ->
+        repeat(4) { scrollPage(); compose.waitForIdle() }
+        compose.onNodeWithText("İnternet hızınızı artırabilir").assertIsDisplayed()
+        shot("durum-alt")
+        tab("Ayarlar").performClick()
+        compose.onNodeWithText("Güncellemeleri kontrol et").assertIsDisplayed()
+    }
+
+    /** Ana ekranın bütün durumları dar ekranda, büyük yazıyla da okunur. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun everyHomeStateFits() = app("durumlar", ThemePref.Dark, 1.3f) { shot ->
+        val profile = ActiveProfile("P2", "Örnek", "Turkcell Superonline", 134, coverage = "4/6 hedef")
+        for (state in ConnectionState.entries) {
+            VpnState.update(state, profile.takeIf { state == ConnectionState.Connected })
+            compose.assertTextFits("durum/$state")
+            shot(state.name.lowercase())
+            if (state == ConnectionState.Connected) compose.onNodeWithText("Kontrol edilen 6 siteden 4 tanesi açılıyor").assertExists()
+        }
+        VpnState.update(ConnectionState.Disconnected, null)
     }
 
     /** VPN izni verilmeyince ekran susmaz. */

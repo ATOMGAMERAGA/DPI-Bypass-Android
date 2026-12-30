@@ -107,9 +107,8 @@ fun OnboardingOverlay(
                     icon = null,
                     showLogo = true,
                     title = "DPI Bypass'a hoş geldiniz",
-                    body = "Bu uygulama, sağlayıcınızın engellediği meşru servislere erişimi " +
-                        "cihazınızdan çıkan kendi trafiğinizi yerelde yeniden düzenleyerek açar.\n\n" +
-                        "Trafiğiniz uzak bir sunucuya gönderilmez; bu yüzden hız düşmez.",
+                    body = "Engellenen sitelere ve uygulamalara tek dokunuşla erişmenizi sağlar.\n\n" +
+                        "İnternetinizi yavaşlatmaz, gecikmenizi artırmaz. Yavaşlatılan sitelerde hızınızı artırabilir.",
                     primaryLabel = "Kuruluma başla",
                     secondaryLabel = "Şimdi değil",
                 ),
@@ -119,9 +118,9 @@ fun OnboardingOverlay(
                     OnboardingStep(
                         icon = Icons.Rounded.Forum,
                         title = "Discord algılandı",
-                        body = "Yalnızca Discord'un tünelden geçmesini ister misiniz? Diğer " +
-                            "uygulamalarınız hiç etkilenmez ve en iyi strateji otomatik seçilir.",
-                        primaryLabel = "Evet, Discord modu",
+                        body = "Uygulama yalnızca Discord için mi çalışsın? Diğer " +
+                            "uygulamalarınız hiç etkilenmez. Bunu sonra değiştirebilirsiniz.",
+                        primaryLabel = "Evet, sadece Discord",
                         secondaryLabel = "Hayır, tüm uygulamalar",
                         action = StepAction.DiscordMode,
                     ),
@@ -143,8 +142,8 @@ fun OnboardingOverlay(
                 OnboardingStep(
                     icon = Icons.Rounded.RocketLaunch,
                     title = "Hazırsınız",
-                    body = "Ana ekrandaki büyük düğmeye dokunun. İlk bağlanmada stratejiler " +
-                        "test edilir ve en hızlısı seçilir — bu birkaç saniye sürebilir.",
+                    body = "Ana ekrandaki büyük düğmeye dokunun. İlk bağlanışta size en uygun " +
+                        "ayar aranır, bu birkaç saniye sürebilir.",
                     primaryLabel = "Başla",
                     secondaryLabel = null,
                 ),

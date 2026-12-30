@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 import net.atom.dpibypass.data.AppFilterMode
 import net.atom.dpibypass.ui.AppEntry
 import net.atom.dpibypass.ui.AppViewModel
+import net.atom.dpibypass.ui.design.upperTr
 import net.atom.dpibypass.ui.design.AppCard
 import net.atom.dpibypass.ui.design.AppScaffold
 import net.atom.dpibypass.ui.design.AppTextField
@@ -172,9 +173,9 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = if (vpnApps.isNotEmpty()) "\"VPN\" etiketli uygulamalar buradaki seçimden bağımsız olarak VPN'den çıkar. " +
-                                    "Bu liste DPI motorunun kapsamıdır; kapsam dışındakiler doğrudan gider. Dokun: VPN uygulamalarını düzenle."
-                                else "Android aynı anda iki VPN çalıştırmaz. VPN'in WireGuard dosyasını ekle: seçtiğin uygulamalar VPN'den, " +
-                                    "buradakiler DPI motorundan, kalanlar doğrudan gitsin. Dokun: kur.",
+                                    "Bu liste DPI motorunun kapsamıdır; kapsam dışındakiler doğrudan gider. Düzenlemek için dokunun."
+                                else "Android aynı anda iki VPN çalıştırmaz. VPN'in WireGuard dosyasını ekleyin: seçtiğiniz uygulamalar VPN'den, " +
+                                    "buradakiler DPI motorundan, kalanlar doğrudan gitsin. Kurmak için dokunun.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -192,7 +193,7 @@ fun AppsScreen(viewModel: AppViewModel, onOpenVpn: () -> Unit = {}) {
                                 )
                                 Text(
                                     text = "DPI bağlıyken bu mod tüm telefon uygulamalarını kapsar. " +
-                                        "Buradaki seçimlerin saklanır; modu kapatınca yeniden uygulanır.",
+                                        "Buradaki seçimleriniz saklanır; modu kapatınca yeniden uygulanır.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -417,7 +418,7 @@ internal fun AppIcon(packageName: String, label: String) {
             )
         } else {
             Text(
-                text = label.take(1).uppercase(),
+                text = label.take(1).upperTr(),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.settings
 
+import net.atom.dpibypass.ui.design.TilePair
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
@@ -70,6 +71,7 @@ import net.atom.dpibypass.ui.design.WhileVisible
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import net.atom.dpibypass.ui.design.ButtonTone
+import net.atom.dpibypass.ui.design.CardTone
 import net.atom.dpibypass.ui.design.ChoiceDialog
 import net.atom.dpibypass.ui.design.ListRow
 import net.atom.dpibypass.ui.design.RowDivider
@@ -84,7 +86,6 @@ import net.atom.dpibypass.ui.help.rememberBatteryLimited
 import net.atom.dpibypass.ui.help.requestBatteryExemption
 import net.atom.dpibypass.data.Features
 import net.atom.dpibypass.ui.social.SocialAccessEntry
-import net.atom.dpibypass.ui.update.UpdateBanner
 import net.atom.dpibypass.util.AppUsage
 import net.atom.dpibypass.util.DeviceInfo
 import net.atom.dpibypass.util.NotificationUtils
@@ -107,7 +108,6 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
     val activeDns by viewModel.activeDnsServers.collectAsStateWithLifecycle()
     val vodafoneActive by viewModel.vodafoneModeActive.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val update by viewModel.update.collectAsStateWithLifecycle()
     val batteryLimited = rememberBatteryLimited()
     var dohPickerOpen by remember { mutableStateOf(false) }
 
@@ -115,14 +115,10 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
         title = "Ayarlar",
         subtitle = "Bağlantı davranışı, görünüm ve cihaz kısayolları.",
     ) {
-        if (update.release != null) {
-            UpdateBanner(update, viewModel::showUpdate)
-            VSpace(12.dp)
-        }
         AppCard(modifier = Modifier.fillMaxWidth()) {
             ListRow(
                 title = "Bir sorun mu var?",
-                subtitle = "Denetle, yöntemi yeniden tara, hızını ölç.",
+                subtitle = "Sorunu bulun, yöntemi yeniden aratın, hızınızı ölçün.",
                 icon = Icons.Rounded.HealthAndSafety,
                 onClick = onOpenHelp,
                 trailing = {
@@ -130,6 +126,8 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                 },
             )
         }
+        // ---- Güncelleme ---- (Google Play sürümünü Play günceller; bu bölüm orada yoktur)
+        if (BuildConfig.SELF_UPDATE) UpdateCard(viewModel, settings.updateCheck)
         if (Features.SOCIAL_ACCESS) {
             VSpace(12.dp)
             // Sosyal Erişim kendi sayfasında: burada yalnızca durumu özetleyen tek satır.
@@ -290,7 +288,7 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                 SavedTextField(
                     value = settings.extraBlockedHosts,
                     onSave = viewModel::setExtraBlockedHosts,
-                    placeholder = "discord.com, media.discordapp.net",
+                    placeholder = "discord.com, roblox.com",
                     singleLine = false,
                 )
             }
@@ -355,38 +353,13 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
                     )
                     VSpace(14.dp)
                     AppButton(
-                        text = "Pil optimizasyonunu kapat",
+                        text = "Pil kısıtını kaldır",
                         onClick = { requestBatteryExemption(context) },
                         tone = ButtonTone.Tonal,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-        }
-
-        // ---- Güncelleme ----
-        SectionHeader("Güncelleme")
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            ListRow(
-                title = when {
-                    update.checking -> "Denetleniyor…"
-                    update.release != null -> "Yeni sürüm: ${update.release?.version}"
-                    update.upToDate -> "En yeni sürümü kullanıyorsun"
-                    else -> "Güncellemeleri denetle"
-                },
-                subtitle = update.error.takeIf { update.release == null } ?: "Sende ${BuildConfig.VERSION_NAME} var",
-                icon = Icons.Rounded.SystemUpdate,
-                onClick = { if (update.release != null) viewModel.showUpdate() else viewModel.checkUpdate() },
-                modifier = Modifier.testTag("update-check"),
-            )
-            RowDivider()
-            SwitchRow(
-                title = "Yeni sürümü kendiliğinden sor",
-                subtitle = "Uygulamayı açınca ve bağlıyken GitHub'a bakar. Kurulumu her zaman sen başlatırsın.",
-                icon = Icons.Rounded.Notifications,
-                checked = settings.updateCheck,
-                onCheckedChange = viewModel::setUpdateCheck,
-            )
         }
 
         // ---- Bilgi ----
@@ -466,6 +439,40 @@ fun SettingsScreen(viewModel: AppViewModel, onRequestTile: () -> Unit = {}, onOp
     }
 }
 
+/** Listenin başında durur: yeni sürüm aramak için sayfanın dibine inmek gerekmez. */
+@Composable
+private fun UpdateCard(viewModel: AppViewModel, autoCheck: Boolean) {
+    val update by viewModel.update.collectAsStateWithLifecycle()
+    SectionHeader("Güncelleme")
+    AppCard(modifier = Modifier.fillMaxWidth(), tone = if (update.release != null) CardTone.Accent else CardTone.Plain) {
+        ListRow(
+            title = when {
+                update.checking -> "Kontrol ediliyor…"
+                update.release != null -> "Yeni sürüm hazır: ${update.release?.version}"
+                update.upToDate -> "Uygulamanız güncel"
+                else -> "Güncellemeleri kontrol et"
+            },
+            subtitle = update.error.takeIf { update.release == null }
+                ?: if (update.release != null) "Sizde ${BuildConfig.VERSION_NAME} var. Güncellemek için dokunun."
+                else "Sürüm ${BuildConfig.VERSION_NAME}",
+            icon = Icons.Rounded.SystemUpdate,
+            onClick = { if (update.release != null) viewModel.showUpdate() else viewModel.checkUpdate() },
+            modifier = Modifier.testTag("update-check"),
+            trailing = {
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+        )
+        RowDivider()
+        SwitchRow(
+            title = "Yeni sürüm çıkınca haber ver",
+            subtitle = "Siz onaylamadan hiçbir şey kurulmaz.",
+            icon = Icons.Rounded.Notifications,
+            checked = autoCheck,
+            onCheckedChange = viewModel::setUpdateCheck,
+        )
+    }
+}
+
 /**
  * "Seçtiğim DNS gerçekten uygulanıyor mu?" — bu sorunun tek satırlık, tahminsiz
  * yanıtı.
@@ -539,35 +546,43 @@ private fun UsageCard() {
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    label = "İndirilen",
-                    value = AppUsage.formatBytes(traffic.rxBytes),
-                    icon = Icons.Rounded.Download,
-                    modifier = Modifier.weight(1f),
-                )
-                StatTile(
-                    label = "Gönderilen",
-                    value = AppUsage.formatBytes(traffic.txBytes),
-                    icon = Icons.Rounded.Upload,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile(
-                    label = "Toplam veri",
-                    value = AppUsage.formatBytes(traffic.totalBytes),
-                    icon = Icons.Rounded.DataUsage,
-                    valueColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                StatTile(
-                    label = "İşlemci süresi",
-                    value = AppUsage.formatDuration(usage.cpuTimeMs),
-                    icon = Icons.Rounded.Memory,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            TilePair(
+                { tile ->
+                    StatTile(
+                        label = "İndirilen",
+                        value = AppUsage.formatBytes(traffic.rxBytes),
+                        icon = Icons.Rounded.Download,
+                        modifier = tile,
+                    )
+                },
+                { tile ->
+                    StatTile(
+                        label = "Gönderilen",
+                        value = AppUsage.formatBytes(traffic.txBytes),
+                        icon = Icons.Rounded.Upload,
+                        modifier = tile,
+                    )
+                },
+            )
+            TilePair(
+                { tile ->
+                    StatTile(
+                        label = "Toplam veri",
+                        value = AppUsage.formatBytes(traffic.totalBytes),
+                        icon = Icons.Rounded.DataUsage,
+                        valueColor = MaterialTheme.colorScheme.primary,
+                        modifier = tile,
+                    )
+                },
+                { tile ->
+                    StatTile(
+                        label = "İşlemci süresi",
+                        value = AppUsage.formatDuration(usage.cpuTimeMs),
+                        icon = Icons.Rounded.Memory,
+                        modifier = tile,
+                    )
+                },
+            )
         }
         RowDivider()
         Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {

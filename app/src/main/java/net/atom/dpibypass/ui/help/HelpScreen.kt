@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.help
 
+import net.atom.dpibypass.ui.design.TilePair
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -188,14 +189,22 @@ private fun SpeedCard(result: SpeedResult?, connected: Boolean, onRun: () -> Uni
     AppCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (result != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("İndirme", mbps(result.downMbps), Modifier.weight(1f))
-                    StatTile("Yükleme", mbps(result.upMbps), Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("Ping (boşta)", ms(result.ping), Modifier.weight(1f))
-                    StatTile("Ping (dolu hat)", ms(listOfNotNull(result.pingDown, result.pingUp).maxOrNull()), Modifier.weight(1f))
-                }
+                TilePair(
+                    { tile ->
+                        StatTile("İndirme", mbps(result.downMbps), modifier = tile)
+                    },
+                    { tile ->
+                        StatTile("Yükleme", mbps(result.upMbps), modifier = tile)
+                    },
+                )
+                TilePair(
+                    { tile ->
+                        StatTile("Ping (boşta)", ms(result.ping), modifier = tile)
+                    },
+                    { tile ->
+                        StatTile("Ping (dolu hat)", ms(listOfNotNull(result.pingDown, result.pingUp).maxOrNull()), modifier = tile)
+                    },
+                )
             }
             Text(
                 text = when (result?.step) {
@@ -269,6 +278,11 @@ fun rememberBatteryLimited(): Boolean {
 
 @SuppressLint("BatteryLife")
 fun requestBatteryExemption(context: Context) {
+    // Google Play sürümünde tek dokunuşluk izin istenmez; sistemin kendi pil listesi açılır.
+    if (!BuildConfig.SELF_UPDATE) {
+        runCatching { context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        return
+    }
     val direct = Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:${context.packageName}"))
     runCatching { context.startActivity(direct) }.onFailure {
         runCatching { context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }

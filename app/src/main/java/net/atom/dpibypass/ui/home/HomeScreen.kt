@@ -1,5 +1,6 @@
 package net.atom.dpibypass.ui.home
 
+import net.atom.dpibypass.ui.design.TilePair
 import net.atom.dpibypass.ui.design.WhileVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -7,9 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
@@ -32,8 +29,8 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Router
-import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,6 +96,7 @@ import net.atom.dpibypass.ui.nav.HelpRoute
 import net.atom.dpibypass.ui.update.UpdateBanner
 import net.atom.dpibypass.vpn.DpiVpnService
 import net.atom.dpibypass.vpn.EngineChoice
+import net.atom.dpibypass.vpn.VpnTunnelConfig
 
 // ---------------------------------------------------------------------------
 // Ana ekran.
@@ -166,6 +164,9 @@ fun HomeScreen(
     val auto = settings.operationMode == OperationMode.Auto
     val discordOnly = settings.appFilterMode == AppFilterMode.Include &&
         settings.selectedApps == setOf(AppViewModel.DISCORD_PACKAGE)
+    val vpnTunnel = remember(settings.vpnTunnelEnabled, settings.vpnConfig, settings.vpnApps) {
+        VpnTunnelConfig.from(settings)?.apps?.isNotEmpty() == true
+    }
     val accent = connectionColor(state)
 
     val gate = rememberCardGate()
@@ -210,7 +211,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = "Kişisel, yasal erişim aracı",
+                            text = "Engellenen sitelere kolay erişim",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -240,7 +241,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.secondary,
                     )
                     if (discordOnly) {
-                        TagBadge("YALNIZCA DISCORD", color = MaterialTheme.colorScheme.secondary)
+                        TagBadge("SADECE DISCORD", color = MaterialTheme.colorScheme.secondary)
                     }
                 }
 
@@ -284,7 +285,7 @@ fun HomeScreen(
                     Live {
                         Text(
                             text = if (paused) {
-                                "${formatUptime(pausedUntil - now.longValue)} sonra kendisi bağlanır. Şimdi bağlanmak için düğmeye dokun."
+                                "${formatUptime(pausedUntil - now.longValue)} sonra kendisi bağlanır. Hemen bağlanmak için düğmeye dokunun."
                             } else {
                                 connectionSupport(state)
                             },
@@ -313,21 +314,21 @@ fun HomeScreen(
                         VSpace(12.dp)
                         // VPN açıkken çalışmayan uygulamalar (bankalar gibi) için.
                         AppButton(
-                            text = if (paused) "Duraklatmayı bitir, kapalı kalsın" else "${DpiVpnService.PAUSE_MINUTES} dakika duraklat",
+                            text = if (paused) "Kapalı kalsın" else "${DpiVpnService.PAUSE_MINUTES} dakika ara ver",
                             onClick = if (paused) onDisconnect else onPause,
                             tone = ButtonTone.Ghost,
                             icon = if (paused) null else Icons.Rounded.Pause,
                             modifier = Modifier.testTag("home-pause"),
                         )
                     }
-                    // Sosyal Erişim planı motorun tabanını değiştirdiyse ve kapsamı göster.
-                    profile?.takeIf { state == ConnectionState.Connected && (it.socialPlan || it.coverage != null) }?.let {
+                    // Sosyal Erişim planı ve eksik kapsam; her şey açılıyorsa söylenecek bir şey yoktur.
+                    listOfNotNull(
+                        profile?.takeIf { it.socialPlan }?.let { "Sosyal Erişim planı etkin (${it.strategyId})" },
+                        profile?.coverage?.let(::coverageNote),
+                    ).takeIf { state == ConnectionState.Connected && it.isNotEmpty() }?.let {
                         VSpace(6.dp)
                         Text(
-                            text = listOfNotNull(
-                                if (it.socialPlan) "Sosyal Erişim planı etkin (${it.strategyId})" else null,
-                                it.coverage?.let { c -> "Doğrulama: $c" },
-                            ).joinToString(" · "),
+                            text = it.joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -354,7 +355,11 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f),
                         )
                         TagBadge(
-                            text = if (state == ConnectionState.Connected) "CANLI" else "BEKLEMEDE",
+                            text = when (state) {
+                                ConnectionState.Connected -> "AÇIK"
+                                ConnectionState.Connecting, ConnectionState.Testing -> "BAĞLANIYOR"
+                                ConnectionState.Failed, ConnectionState.Disconnected -> "KAPALI"
+                            },
                             color = accent,
                         )
                     }
@@ -363,46 +368,54 @@ fun HomeScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatTile(
-                                label = "Sağlayıcı",
-                                // Bağlıyken tünelin kullandığı sağlayıcı; değilken
-                                // o an bağlı olunan ağdan canlı çözülen sağlayıcı.
-                                value = profile?.ispName
-                                    ?: network.label(settings.selectedIsp.displayName),
-                                icon = Icons.Rounded.Router,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                            StatTile(
-                                label = "Strateji",
-                                // Serbest argüman seçiliyken hazır yöntemin adı gösterilmez: motor onu kullanmaz.
-                                value = profile?.strategyLabel ?: when (EngineChoice.from(settings)) {
-                                    EngineChoice.Auto -> "Oto"
-                                    is EngineChoice.Custom -> "Özel"
-                                    is EngineChoice.Preset -> settings.selectedStrategyId
-                                },
-                                icon = Icons.Rounded.Tune,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
-                        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StatTile(
-                                // En yavaş hedefin TLS el sıkışması; uygulamanın ping'i değildir.
-                                label = "TLS el sıkışma",
-                                value = profile?.latencyMs?.let { "$it ms" } ?: "—",
-                                icon = Icons.Rounded.Speed,
-                                valueColor = if (profile?.latencyMs != null) accent else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                            )
-                            Live {
+                        TilePair(
+                            { tile ->
                                 StatTile(
-                                    label = "Süre",
-                                    value = uptime() ?: "—",
-                                    icon = Icons.Rounded.Timer,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    label = "Operatör",
+                                    // Bağlıyken tünelin kullandığı sağlayıcı; değilken
+                                    // o an bağlı olunan ağdan canlı çözülen sağlayıcı.
+                                    value = profile?.ispName
+                                        ?: network.label(settings.selectedIsp.displayName),
+                                    icon = Icons.Rounded.Router,
+                                    modifier = tile,
                                 )
-                            }
-                        }
+                            },
+                            { tile ->
+                                StatTile(
+                                    label = "Yöntem",
+                                    // Serbest argüman seçiliyken hazır yöntemin adı gösterilmez: motor onu kullanmaz.
+                                    value = profile?.strategyLabel ?: when (EngineChoice.from(settings)) {
+                                        EngineChoice.Auto -> "Otomatik"
+                                        is EngineChoice.Custom -> "Özel"
+                                        is EngineChoice.Preset -> settings.selectedStrategyId
+                                    },
+                                    icon = Icons.Rounded.Tune,
+                                    modifier = tile,
+                                )
+                            },
+                        )
+                        TilePair(
+                            { tile ->
+                                StatTile(
+                                    // En yavaş hedefin TLS el sıkışması; uygulamanın ping'i değildir.
+                                    label = "Yanıt süresi",
+                                    value = profile?.latencyMs?.let { "$it ms" } ?: "—",
+                                    icon = Icons.Rounded.Speed,
+                                    valueColor = if (profile?.latencyMs != null) accent else MaterialTheme.colorScheme.onSurface,
+                                    modifier = tile,
+                                )
+                            },
+                            { tile ->
+                                Live {
+                                    StatTile(
+                                        label = "Süre",
+                                        value = uptime() ?: "—",
+                                        icon = Icons.Rounded.Timer,
+                                        modifier = tile,
+                                    )
+                                }
+                            },
+                        )
                     }
                 }
 
@@ -417,47 +430,56 @@ fun HomeScreen(
                         .entrance(entrance, 4),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickAction(
-                            icon = Icons.Rounded.Tune,
-                            title = "Strateji testi",
-                            caption = "En hızlısını bul",
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigate(Dest.Mode.route) },
-                        )
-                        QuickAction(
-                            icon = Icons.Rounded.Apps,
-                            title = "Uygulamalar",
-                            caption = "Tünelden geçenler",
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigate(Dest.Apps.route) },
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        QuickAction(
-                            icon = Icons.Rounded.Forum,
-                            title = "Sadece Discord",
-                            // Açıkken dokunmak önceki uygulama kapsamını geri yükler:
-                            // kullanıcının kendi listesi kalıcı olarak silinmez.
-                            caption = if (discordOnly) {
-                                if (settings.scopeBackupAvailable) "Açık · dokun: önceki kapsam" else "Açık"
-                            } else "Tek dokunuşla kur",
-                            selected = discordOnly,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                haptics.confirm()
-                                if (discordOnly && settings.scopeBackupAvailable) viewModel.restoreScopeBackup()
-                                else viewModel.enableDiscordOnlyMode()
-                            },
-                        )
-                        QuickAction(
-                            icon = Icons.Rounded.Bolt,
-                            title = "Hızlı panel",
-                            caption = "Kısayol ekle",
-                            modifier = Modifier.weight(1f),
-                            onClick = onRequestTile,
-                        )
-                    }
+                    // Açıklaması uzun olan kart yanındakinden uzun kalmasın.
+                    TilePair(
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Tune,
+                                title = "En iyisini bul",
+                                caption = "Yöntemleri dener",
+                                modifier = tile,
+                                onClick = { onNavigate(Dest.Mode.route) },
+                            )
+                        },
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Apps,
+                                title = "Uygulamalar",
+                                caption = "Hangilerinde çalışsın?",
+                                modifier = tile,
+                                onClick = { onNavigate(Dest.Apps.route) },
+                            )
+                        },
+                    )
+                    TilePair(
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Forum,
+                                title = "Sadece Discord",
+                                // Açıkken dokunmak önceki uygulama kapsamını geri yükler:
+                                // kullanıcının kendi listesi kalıcı olarak silinmez.
+                                caption = if (discordOnly) {
+                                    if (settings.scopeBackupAvailable) "Açık · kapatmak için dokunun" else "Açık"
+                                } else "Yalnızca orada çalışsın",
+                                selected = discordOnly,
+                                modifier = tile,
+                                onClick = {
+                                    haptics.confirm()
+                                    if (discordOnly && settings.scopeBackupAvailable) viewModel.restoreScopeBackup()
+                                    else viewModel.enableDiscordOnlyMode()
+                                },
+                            )
+                        },
+                        { tile ->
+                            QuickAction(
+                                icon = Icons.Rounded.Bolt,
+                                title = "Hızlı panel",
+                                caption = "Kısayol ekleyin",
+                                modifier = tile,
+                                onClick = onRequestTile,
+                            )
+                        },
+                    )
                 }
 
                 VSpace(10.dp)
@@ -475,30 +497,27 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .entrance(entrance, 5)) {
                     ListRow(
-                        title = "Trafik cihazından çıkmadan düzenlenir",
-                        subtitle = if (settings.exitEnabled) {
-                            "Sosyal Erişim'de seçtiğin platformlar hariç: onlar senin verdiğin yurt dışı sunucudan çıkar. " +
-                                "Geri kalan her şeyde yalnızca ilk paketler yerelde bölünür."
-                        } else {
-                            "Uzak sunucuya yönlendirme yok; yalnızca ilk paketler yerelde bölünür. " +
-                                "Bu yüzden hız düşmez, ping artmaz."
+                        title = "İnternetinizi yavaşlatmaz",
+                        subtitle = "Gecikmenizi (ping) artırmaz. " + when {
+                            settings.exitEnabled -> "Yalnızca Sosyal Erişim'de seçtiğiniz platformlar verdiğiniz sunucudan geçer."
+                            vpnTunnel -> "Yalnızca VPN için seçtiğiniz uygulamalar VPN sunucunuzdan geçer."
+                            else -> "Bağlantınız başka bir ülkeye ya da sunucuya uğramaz."
                         },
-                        icon = Icons.Rounded.CallSplit,
+                        icon = Icons.Rounded.Speed,
                     )
                     RowDivider()
                     ListRow(
-                        title = "DNS seçtiğiniz sunucuya gider",
-                        subtitle = "Tünel açıkken uygulamalara Ayarlar'da seçtiğiniz DNS verilir; " +
-                            "uygulamanın kendi sorguları DoH ile şifreli çözülür.",
-                        icon = Icons.Rounded.Dns,
+                        title = "İnternet hızınızı artırabilir",
+                        subtitle = "Sağlayıcınızın yavaşlattığı siteler ve uygulamalar daha hızlı açılabilir. " +
+                            "Sonuç internetinize göre değişir.",
+                        icon = Icons.Rounded.RocketLaunch,
                     )
                     RowDivider()
                     ListRow(
-                        title = "Trafiğiniz ŞİFRELENMEZ",
-                        subtitle = "Bu bir VPN değildir: IP gizlemez, anonimlik sağlamaz. Amaç yalnızca " +
-                            "meşru servislere erişimi açmaktır.",
+                        title = "Kimliğinizi gizlemez",
+                        subtitle = "İnternetteki adresiniz (IP) aynı kalır ve bağlantınız ayrıca şifrelenmez.",
                         icon = Icons.Rounded.Lock,
-                        iconTint = MaterialTheme.colorScheme.error,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -507,8 +526,14 @@ fun HomeScreen(
     }
 }
 
-private const val VPN_DENIED = "VPN izni verilmedi, bu yüzden bağlanılamadı. Düğmeye yeniden dokunup açılan pencerede \"Tamam\"ı seç. " +
-    "Pencere hiç açılmıyorsa telefonun VPN ayarlarında başka bir uygulama \"Her zaman açık\" olabilir; önce onu kapat."
+private const val VPN_DENIED = "VPN izni verilmedi, bu yüzden bağlanılamadı. Düğmeye yeniden dokunup açılan pencerede \"Tamam\"ı seçin. " +
+    "Pencere hiç açılmıyorsa telefonun VPN ayarlarında başka bir uygulama \"Her zaman açık\" olabilir; önce onu kapatın."
+
+/** "4/6 hedef" → kontrol edilen sitelerden açılmayan varsa sade bir cümle, hepsi açılıyorsa null. */
+internal fun coverageNote(coverage: String): String? {
+    val (open, all) = Regex("""^(\d+)/(\d+)""").find(coverage)?.destructured ?: return null
+    return if (open == all) null else "Kontrol edilen $all siteden $open tanesi açılıyor"
+}
 
 /** Kendi yenilenme alanı: içinde okunan sayaç yalnızca burayı yeniden kurar. */
 @Composable
