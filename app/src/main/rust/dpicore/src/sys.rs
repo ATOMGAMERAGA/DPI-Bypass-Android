@@ -40,6 +40,15 @@ pub fn socket(family: c_int, kind: c_int) -> Result<OwnedFd> {
     }
 }
 
+/// Ayrıcalık istemeyen ICMP yankı soketi (`net.ipv4.ping_group_range`).
+pub fn ping_socket() -> Result<OwnedFd> {
+    // SAFETY: dönen tanıtıcının tek sahibi biziz.
+    unsafe {
+        let kind = libc::SOCK_DGRAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC;
+        Ok(OwnedFd::from_raw_fd(cvt(libc::socket(libc::AF_INET, kind, libc::IPPROTO_ICMP))?))
+    }
+}
+
 /// `sockaddr` yazımı.
 pub fn to_raw(addr: &SocketAddr) -> (libc::sockaddr_storage, socklen_t) {
     // SAFETY: sockaddr_storage her aileyi hizalı biçimde taşır; tümü sıfır geçerlidir.
@@ -246,6 +255,14 @@ pub fn tcp_info(fd: RawFd) -> Option<TcpInfo> {
         bytes_received: u64_at(128),
         min_rtt: u32_at(148),
     })
+}
+
+/// Çekirdeğe verilmiş ama karşı ucun henüz onaylamadığı bayt (`SIOCOUTQ`).
+pub fn unacked(fd: RawFd) -> usize {
+    let mut n: c_int = 0;
+    // SAFETY: çekirdek tek bir int yazar.
+    unsafe { libc::ioctl(fd, libc::TIOCOUTQ as _, &mut n) };
+    n.max(0) as usize
 }
 
 /// Bağlantının gönderim durumu.

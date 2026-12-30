@@ -149,8 +149,8 @@ fun HelpScreen(viewModel: AppViewModel, onBack: () -> Unit) {
 @Composable
 fun LowLatencyRow(checked: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(
     title = "Düşük ping",
-    subtitle = "Büyük bir indirme ya da yükleme sürerken oyun ve görüşmeler takılmasın diye hattı ağzına kadar " +
-        "doldurmaz. Hızı biraz düşürür; mobil veride düşüş %30'u bulabilir.",
+    subtitle = "Büyük bir indirme ya da yükleme sürerken modemde biriken paket sırasını kısaltır; oyun ve " +
+        "görüşmeler takılmaz. Hızı düşürdüğünü görürse kendini geri çeker.",
     icon = Icons.Rounded.SportsEsports,
     checked = checked,
     onCheckedChange = onChange,

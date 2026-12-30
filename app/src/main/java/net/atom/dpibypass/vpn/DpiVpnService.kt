@@ -6,6 +6,7 @@ import android.net.VpnService
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.lifecycleScope
@@ -786,11 +787,26 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     private fun engineArgs(base: Array<String>): Array<String> =
         VodafoneModePolicy.proxyArgs(base, currentVodafoneMode) + EngineModes.args(currentLowLatency, currentNoQuic)
 
+    /**
+     * Paket taşıyan iş parçacıkları yüksek öncelikle çalışır: oyun bütün çekirdekleri
+     * doldururken paketler işlemci sırasında beklemesin.
+     */
+    private inline fun <T> withUrgentThread(block: () -> T): T {
+        val tid = Process.myTid()
+        val before = Process.getThreadPriority(tid)
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) }
+        return try {
+            block()
+        } finally {
+            runCatching { Process.setThreadPriority(before) }
+        }
+    }
+
     private fun startProxy(args: Array<String>) {
         if (proxyJob != null) throw IllegalStateException("Proxy zaten çalışıyor")
         byeDpiProxy = ByeDpiProxy()
         proxyJob = lifecycleScope.launch(Dispatchers.IO) {
-            val code = byeDpiProxy.startProxy(args)
+            val code = withUrgentThread { byeDpiProxy.startProxy(args) }
             withContext(Dispatchers.Main) {
                 if (code != 0 && !stopping) {
                     Log.e(TAG, "Proxy $code koduyla durdu")
@@ -847,7 +863,7 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
             |  task-stack-size: 81920
             |  connect-timeout: 10000
             |socks5:
-            |  mtu: 8500
+            |  mtu: $TUN_MTU
             |  address: 127.0.0.1
             |  port: $socksPort
             |  udp: 'udp'$authLines
@@ -866,7 +882,8 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         val fd = buildTun(settings, applied).establish()
             ?: throw IllegalStateException("VPN establish() null döndü")
         tunFd = fd
-        TProxyService.TProxyStartService(configFile.absolutePath, fd.fd)
+        // hev'in iş parçacığı önceliğini başlatandan alır.
+        withUrgentThread { TProxyService.TProxyStartService(configFile.absolutePath, fd.fd) }
         tunStartedAt = SystemClock.elapsedRealtime()
         exit?.let { probeExit(it) }
         // Arayüze ancak TUN gerçekten kurulduktan sonra "etkin" denir; niyet ile
@@ -923,6 +940,10 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
     private fun buildTun(settings: Settings, appliedDns: MutableList<String>): Builder {
         val builder = Builder()
         builder.setSession(getString(R.string.app_name))
+        // Verilmezse Android 1500 kullanır ve her 1,5 KB için hev ile uygulama arasında ayrı
+        // bir sistem çağrısı yapılır. Büyük paketler yalnız telefonun içindedir; ağa çıkan
+        // paketlerin boyunu motorun kendi soketleri belirler.
+        builder.setMtu(TUN_MTU)
         builder.addAddress("10.10.10.10", 32)
         builder.addRoute("0.0.0.0", 0)
         // Yurt dışı çıkışta IPv6 da tünele alınır: aksi hâlde platform IPv6 üzerinden
@@ -1224,6 +1245,8 @@ class DpiVpnService : LifecycleVpnService(), AlphaEngine {
         private const val TUN_MIN_UPTIME_MS = 300L
 
         private const val CONFIG_FILE = "tun2socks.yml"
+        /** hev'in TCP parçası en çok 8191 bayttır; başlıklarla birlikte tek pakete sığar. */
+        private const val TUN_MTU = 8500
 
         /**
          * Strateji yarışının üst sınırı. Dolduğunda o ana kadarki EN İYİSİ ile

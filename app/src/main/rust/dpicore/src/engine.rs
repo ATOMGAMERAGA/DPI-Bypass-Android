@@ -7,7 +7,7 @@
 
 use crate::args::{Params, DEFAULT_MAX_OPEN, DETECT_HTTP_LOCAT, DETECT_TLS_ERR, DETECT_TORST, IS_HTTP, IS_HTTPS, IS_TCP, IS_UDP};
 use crate::desync::{send_udp, Cuts, Job, Step};
-use crate::pace::{self, Track};
+use crate::pace::{self, Pacer};
 use crate::{packets, sys};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -26,6 +26,7 @@ const RDHUP: u32 = libc::EPOLLRDHUP as u32;
 const LISTENER: usize = 0;
 const TOKEN_STOP: u64 = u64::MAX;
 const TOKEN_DNS: u64 = u64::MAX - 1;
+const TOKEN_PROBE: u64 = u64::MAX - 2;
 
 /// Tünel okuma tamponu; tek seferde büyük okuma, sistem çağrısı sayısını azaltır.
 const TUNNEL_BUF: usize = 64 * 1024;
@@ -39,6 +40,11 @@ const MAX_ANSWERED: usize = 1024;
 /// Bölünmüş ilk iletinin kalanı için en uzun bekleme.
 const FIRST_DATA_WAIT: Duration = Duration::from_millis(200);
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+/// Düşük gecikme kipinde hattın sırasını ölçen yankının hedefi.
+const PROBE_TARGET: [u8; 4] = [1, 1, 1, 1];
+/// Payı dolan yükleme bu aralıkla yeniden denenir.
+const GATE_TICK: Duration = Duration::from_millis(5);
+const MIN_WRITE: usize = 1400;
 
 const S5_OK: u8 = 0;
 const S5_GENERAL: u8 = 1;
@@ -100,6 +106,10 @@ struct Conn {
     wake: Option<Instant>,
     /// `--low-latency`: taşınan bayt; büyük aktarım olunca izlemeye alınır.
     moved: usize,
+    /// `--low-latency`: bu hedefe giden, onaylanmamış en çok bayt.
+    quota: Option<usize>,
+    /// `buf`, hedefin payı dolduğu için bekliyor (soket yazılabilir olsa da).
+    gated: bool,
     udp: Option<Box<UdpPeers>>,
 }
 
@@ -150,14 +160,22 @@ pub struct Engine {
     free: Vec<usize>,
     limit: usize,
     timers: BinaryHeap<Reverse<(Instant, u64)>>,
-    tracks: Vec<Track>,
+    pacer: Pacer,
     pace_at: Option<Instant>,
-    pace_last: Instant,
+    /// Payı dolan yüklemeler ve yeniden deneneceği an.
+    gated: Vec<u64>,
+    gate_at: Option<Instant>,
     cache: HashMap<SocketAddr, (usize, Instant)>,
     buf: Vec<u8>,
     stop: Arc<OwnedFd>,
     dns_wake: Arc<OwnedFd>,
     dns_done: Arc<Mutex<Vec<Resolved>>>,
+}
+
+fn find(slots: &[Slot], token: u64) -> Option<usize> {
+    let idx = (token & 0xffff_ffff) as usize;
+    let slot = slots.get(idx)?;
+    (slot.conn.is_some() && slot.gen == (token >> 32) as u32).then_some(idx)
 }
 
 fn event_fd() -> Result<OwnedFd> {
@@ -218,9 +236,10 @@ impl Engine {
             slots: Vec::new(),
             free: Vec::new(),
             timers: BinaryHeap::new(),
-            tracks: Vec::new(),
+            pacer: Pacer::new(Instant::now()),
             pace_at: None,
-            pace_last: Instant::now(),
+            gated: Vec::new(),
+            gate_at: None,
             cache: HashMap::new(),
             stop: Arc::new(event_fd()?),
             dns_wake: Arc::new(event_fd()?),
@@ -262,6 +281,7 @@ impl Engine {
                 match token {
                     TOKEN_STOP => return Ok(()),
                     TOKEN_DNS => self.on_resolved(),
+                    TOKEN_PROBE => self.pacer.on_probe(Instant::now()),
                     _ => {
                         if let Some(idx) = self.lookup(token) {
                             if self.on_event(idx, flags).is_err() {
@@ -307,9 +327,7 @@ impl Engine {
     }
 
     fn lookup(&self, token: u64) -> Option<usize> {
-        let idx = (token & 0xffff_ffff) as usize;
-        let slot = self.slots.get(idx)?;
-        (slot.conn.is_some() && slot.gen == (token >> 32) as u32).then_some(idx)
+        find(&self.slots, token)
     }
 
     fn add(&mut self, fd: OwnedFd, state: State, interest: u32) -> Result<usize> {
@@ -340,6 +358,8 @@ impl Engine {
             job: None,
             wake: None,
             moved: 0,
+            quota: None,
+            gated: false,
             udp: None,
         });
         let mut ev = libc::epoll_event { events: interest, u64: self.token(idx) };
@@ -388,7 +408,7 @@ impl Engine {
 
     fn next_timeout(&self) -> i32 {
         let timer = self.timers.peek().map(|Reverse((at, _))| *at);
-        match timer.into_iter().chain(self.pace_at).min() {
+        match timer.into_iter().chain(self.pace_at).chain(self.gate_at).min() {
             None => -1,
             Some(at) => {
                 let left = at.saturating_duration_since(Instant::now());
@@ -422,6 +442,9 @@ impl Engine {
         if self.pace_at.is_some_and(|at| at <= now) {
             self.run_pace(now);
         }
+        if self.gate_at.is_some_and(|at| at <= now) {
+            self.run_gate();
+        }
     }
 
     // ---- Düşük gecikme ----
@@ -436,34 +459,83 @@ impl Engine {
         }
         let server = if conn.server { Some(idx) } else { conn.pair };
         let Some(server) = server else { return };
-        let token = self.token(server);
-        if self.tracks.iter().all(|t| t.token != token) {
-            self.tracks.push(Track::new(token, self.fd(server)));
-        }
+        let now = Instant::now();
+        self.pacer.watch(self.token(server), self.fd(server), now);
         if self.pace_at.is_none() {
-            self.pace_last = Instant::now();
-            self.pace_at = Some(self.pace_last + pace::TICK);
+            self.pace_at = Some(now + pace::TICK);
         }
     }
 
-    fn run_pace(&mut self, now: Instant) {
-        let seconds = now.duration_since(self.pace_last).as_secs_f64().max(0.001);
-        self.pace_last = now;
-        let mut tracks = std::mem::take(&mut self.tracks);
-        tracks.retain_mut(|t| {
-            let Some(idx) = self.lookup(t.token) else { return false };
-            let keep = t.tick(seconds);
-            if !keep {
-                // Yeniden büyürse tekrar izlenebilsin.
-                self.conn_mut(idx).moved = 0;
-                if let Some(client) = self.conn(idx).pair {
-                    self.conn_mut(client).moved = 0;
-                }
+    /// `--low-latency`: hattın boştaki gecikmesini öğrenir.
+    fn learn_base(&mut self) {
+        let now = Instant::now();
+        if !self.pacer.has_probe() {
+            // Yankı açılamıyorsa aktarımların kendi süresi ölçülür.
+            let Ok(fd) = self.open_probe() else { return };
+            if self.watch(fd.as_raw_fd(), TOKEN_PROBE).is_err() {
+                return;
             }
-            keep
-        });
-        self.tracks = tracks;
-        self.pace_at = (!self.tracks.is_empty()).then(|| now + pace::TICK);
+            self.pacer.set_probe(fd, now);
+        }
+        self.pacer.learn(now);
+    }
+
+    /// Hattın sırasını ölçen yankı soketi; TTL ve `protect` öteki soketlerle aynıdır.
+    fn open_probe(&self) -> Result<OwnedFd> {
+        let addr = SocketAddr::from((PROBE_TARGET, 0));
+        let fd = sys::ping_socket()?;
+        self.protect(fd.as_raw_fd(), &addr)?;
+        sys::connect(fd.as_raw_fd(), &addr)?;
+        Ok(fd)
+    }
+
+    fn run_pace(&mut self, now: Instant) {
+        let slots = &self.slots;
+        let dropped = self.pacer.tick(now, |token| find(slots, token).is_some());
+        for token in dropped {
+            let Some(idx) = self.lookup(token) else { continue };
+            // Yeniden büyürse tekrar izlenebilsin.
+            let conn = self.conn_mut(idx);
+            (conn.moved, conn.quota) = (0, None);
+            if let Some(client) = self.conn(idx).pair {
+                self.conn_mut(client).moved = 0;
+            }
+        }
+        for (token, quota) in self.pacer.quotas() {
+            if let Some(conn) = find(&self.slots, token).and_then(|i| self.slots[i].conn.as_mut()) {
+                conn.quota = quota;
+            }
+        }
+        self.pace_at = (!self.pacer.is_idle()).then(|| now + pace::TICK);
+    }
+
+    /// Hedefe şu an verilebilecek bayt. Kırıntı gönderilmez: küçük paketler hattı boşa doldurur.
+    fn room(&self, to: usize, want: usize) -> usize {
+        let Some(quota) = self.conn(to).quota else { return want };
+        let room = quota.saturating_sub(sys::unacked(self.fd(to)));
+        if room < want.min(MIN_WRITE) { 0 } else { room.min(want) }
+    }
+
+    fn set_gated(&mut self, from: usize, gated: bool) {
+        if gated && !self.conn(from).gated {
+            self.gated.push(self.token(from));
+            self.gate_at.get_or_insert_with(|| Instant::now() + GATE_TICK);
+        }
+        self.conn_mut(from).gated = gated;
+    }
+
+    fn run_gate(&mut self) {
+        self.gate_at = None;
+        for token in std::mem::take(&mut self.gated) {
+            let Some(from) = self.lookup(token) else { continue };
+            if !std::mem::take(&mut self.conn_mut(from).gated) {
+                continue;
+            }
+            let flow = self.pair(from).and_then(|to| self.flush(from, to));
+            if flow.is_err() {
+                self.close(from);
+            }
+        }
     }
 
     // ---- Olaylar ----
@@ -683,6 +755,9 @@ impl Engine {
 
     fn open_server(&mut self, client: usize, dst: SocketAddr, next: State) -> Result<()> {
         let addr = self.outbound_addr(dst)?;
+        if self.params.low_latency {
+            self.learn_base();
+        }
         let sock = self.outbound(libc::SOCK_STREAM)?;
         let fd = sock.as_raw_fd();
         self.protect(fd, &addr)?;
@@ -943,9 +1018,11 @@ impl Engine {
         let b = self.pair(a)?;
         let pending = |i: usize| self.conn(i).state == State::Tunnel && !self.conn(i).buf.is_empty();
         let (pa, pb) = (pending(a), pending(b));
+        // Payı dolan veri zamanlayıcıyla gider; OUT izlenseydi döngü boşa dönerdi.
+        let (oa, ob) = (pa && !self.conn(a).gated, pb && !self.conn(b).gated);
         let mask = |own: bool, other: bool| (if own { 0 } else { IN }) | (if other { OUT } else { 0 });
-        self.set_interest(a, mask(pa, pb))?;
-        self.set_interest(b, mask(pb, pa))
+        self.set_interest(a, mask(pa, ob))?;
+        self.set_interest(b, mask(pb, oa))
     }
 
     fn on_tunnel(&mut self, idx: usize, ev: u32) -> Flow {
@@ -978,7 +1055,8 @@ impl Engine {
         if self.params.low_latency {
             self.watch_bulk(from, n);
         }
-        let sent = match sys::send(self.fd(to), &self.buf[..n], 0) {
+        let room = self.room(to, n);
+        let sent = match sys::send(self.fd(to), &self.buf[..room], 0) {
             Ok(sent) => sent,
             Err(e) if sys::would_block(&e) => 0,
             Err(_) => return Err(Close),
@@ -989,27 +1067,32 @@ impl Engine {
         let conn = self.slots[from].conn.as_mut().ok_or(Close)?;
         conn.buf.extend_from_slice(&self.buf[sent..n]);
         conn.offset = 0;
+        self.set_gated(from, room < n && sent == room);
         self.update_tunnel(from)?;
         Ok(false)
     }
 
     fn flush(&mut self, from: usize, to: usize) -> Flow {
-        let fd = self.fd(to);
-        let conn = self.conn_mut(from);
-        if conn.buf.is_empty() {
+        let conn = self.conn(from);
+        let left = conn.buf.len() - conn.offset;
+        if left == 0 {
             return Ok(());
         }
-        match sys::send(fd, &conn.buf[conn.offset..], 0) {
-            Ok(n) => conn.offset += n,
-            Err(e) if sys::would_block(&e) => {}
+        let room = self.room(to, left);
+        let sent = match sys::send(self.fd(to), &conn.buf[conn.offset..conn.offset + room], 0) {
+            Ok(n) => n,
+            Err(e) if sys::would_block(&e) => 0,
             Err(_) => return Err(Close),
-        }
-        if conn.offset == conn.buf.len() {
+        };
+        let conn = self.conn_mut(from);
+        if sent == left {
             conn.buf = Vec::new();
             conn.offset = 0;
-            return self.update_tunnel(from);
+        } else {
+            conn.offset += sent;
         }
-        Ok(())
+        self.set_gated(from, room < left && sent == room);
+        self.update_tunnel(from)
     }
 
     // ---- UDP ----
