@@ -13,6 +13,9 @@
 //! * Fazlalık hız sınırı konarak değil, YOLDAKİ VERİ kısaltılarak alınır: indirmede
 //!   `TCP_WINDOW_CLAMP`, yüklemede çekirdeğe verilen ama onaylanmamış veri. Böylece hat
 //!   hızlanınca aktarım da kendiliğinden hızlanır; sabit bir hız sınırı bunu yapamaz.
+//! * Yoldaki veri, hattın son saniyelerdeki EN HIZLI anını dolduracak miktarın altına
+//!   inmez. Telsiz hat sık sık duraklar; ortalama hıza göre kısmak duraklamadan sonraki
+//!   hızı yok eder (v2.10.0'da 190-250 Mbit'lik hatta görülen kayıp).
 //! * Sıra bir kez boşalırsa hat boş kalmış demektir: pay hemen büyür, hedef yükselir.
 //!   Oynak hatta ping kazancından vazgeçilir, hızdan değil.
 //! * Kısmak sırayı değil HIZI azaltıyorsa o gecikme hattın kendisindendir (ya da sırayı
@@ -36,9 +39,9 @@ const MINOR: f64 = 0.03;
 const QUIET: Duration = Duration::from_secs(2);
 
 /// Bırakılan sıra (µs): başlangıçta bol tutulur, hat boş kalmadıkça en aza iner.
-const START_TARGET: f64 = 40_000.0;
-const TARGET: f64 = 10_000.0;
-const MAX_TARGET: f64 = 80_000.0;
+const START_TARGET: f64 = 80_000.0;
+const TARGET: f64 = 30_000.0;
+const MAX_TARGET: f64 = 100_000.0;
 /// Hedefin bir turda inişi: ilk öğrenmede hızlı, hat bir kez boş kaldıktan sonra yavaş.
 const EASE: f64 = 0.95;
 const EASE_LEARNED: f64 = 0.985;
@@ -141,12 +144,16 @@ impl Track {
         self.speed[side as usize] * self.rtt(side) / 1e6
     }
 
-    /// Yoldaki verinin `excess` µs'lik kısmını alır.
-    fn cut(&mut self, side: Side, excess: f64) {
-        let now = self.inflight(side);
-        let from = self.window[side as usize].map_or(now, |w| w.min(now * 1.25));
-        self.window[side as usize] = Some((from * keep(excess, self.rtt(side))).max(MIN_WINDOW[side as usize]));
+    /// Yoldaki verinin `share` kadarı kalır.
+    fn cut(&mut self, side: Side, share: f64) {
+        self.window[side as usize] = Some((self.flying(side) * share).max(MIN_WINDOW[side as usize]));
         self.apply(side);
+    }
+
+    /// Şu an yolda durabilen veri.
+    fn flying(&self, side: Side) -> f64 {
+        let now = self.inflight(side);
+        self.window[side as usize].map_or(now, |w| w.min(now * 1.25))
     }
 
     /// Sıra boşalıyor: eksiği kadar geri verir. Sınır zaten bağlamıyorsa kaldırır.
@@ -214,6 +221,39 @@ struct Trial {
     share: f64,
 }
 
+/// Yönlerin en hızlı anı: kısa aralıkların hızlarından son [`Meter::KEEP`] tanesinin en büyüğü.
+struct Meter {
+    from: Instant,
+    bytes: [f64; 2],
+    recent: std::collections::VecDeque<[f64; 2]>,
+}
+
+impl Meter {
+    const SPAN: Duration = Duration::from_millis(200);
+    const KEEP: usize = 50;
+
+    fn new(now: Instant) -> Meter {
+        Meter { from: now, bytes: [0.0; 2], recent: Default::default() }
+    }
+
+    fn add(&mut self, bytes: [f64; 2], now: Instant) {
+        self.bytes = [self.bytes[0] + bytes[0], self.bytes[1] + bytes[1]];
+        let span = now.saturating_duration_since(self.from);
+        if span < Self::SPAN {
+            return;
+        }
+        if self.recent.len() == Self::KEEP {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(self.bytes.map(|b| b / span.as_secs_f64()));
+        (self.from, self.bytes) = (now, [0.0; 2]);
+    }
+
+    fn peak(&self, side: Side) -> f64 {
+        self.recent.iter().map(|r| r[side as usize]).fold(0.0, f64::max)
+    }
+}
+
 /// Bütün büyük aktarımların ortak denetleyicisi.
 pub struct Pacer {
     tracks: Vec<Track>,
@@ -233,6 +273,8 @@ pub struct Pacer {
     /// Son hız ve yakın geçmişin en iyisi (B/s).
     speed: f64,
     best: f64,
+    /// Kısa aralıkların taşınan baytı ve son saniyelerin en hızlı aralıkları (B/s).
+    meter: Meter,
     ease: f64,
     undone: u32,
     back_off: Duration,
@@ -254,6 +296,7 @@ impl Pacer {
             trial: None,
             speed: 0.0,
             best: 0.0,
+            meter: Meter::new(now),
             ease: EASE,
             undone: 0,
             back_off: BACK_OFF,
@@ -290,7 +333,7 @@ impl Pacer {
         }
         if self.tracks.is_empty() {
             self.start_turn(now, Duration::ZERO);
-            (self.trial, self.speed, self.best) = (None, 0.0, 0.0);
+            (self.trial, self.speed, self.best, self.meter) = (None, 0.0, 0.0, Meter::new(now));
         }
         self.tracks.push(Track::new(token, fd, now));
     }
@@ -332,8 +375,11 @@ impl Pacer {
     /// Her [`TICK`]'te çağrılır; `alive` kapanmış bağlantıları ayıklar, bırakılanlar döner.
     pub fn tick(&mut self, now: Instant, alive: impl Fn(u64) -> bool) -> Vec<u64> {
         let mut dropped = Vec::new();
+        let mut moved = [0.0; 2];
         self.tracks.retain_mut(|t| {
             let Some(info) = alive(t.token).then(|| sys::tcp_info(t.fd)).flatten() else { return false };
+            moved[0] += info.bytes_received.saturating_sub(t.info.bytes_received) as f64;
+            moved[1] += info.bytes_acked.saturating_sub(t.info.bytes_acked) as f64;
             t.info = info;
             if now.duration_since(t.active) > QUIET {
                 t.release(Side::Down);
@@ -349,6 +395,7 @@ impl Pacer {
         if self.tracks.is_empty() {
             return dropped;
         }
+        self.meter.add(moved, now);
         let mut heard = false;
         if let Some(p) = &mut self.probe {
             p.send(now);
@@ -420,12 +467,20 @@ impl Pacer {
         }
 
         if queue > self.target * 1.4 {
-            let excess = queue - self.target;
-            let slowest = self.tracks.iter().map(|t| t.rtt(side)).fold(0.0, f64::max);
-            let trial = self.trial.get_or_insert(Trial { queue, speed, share: 1.0 });
-            trial.share *= keep(excess, slowest);
+            let busy = || self.tracks.iter().filter(|t| t.busy(side));
+            let slowest = busy().map(|t| t.rtt(side)).fold(1_000.0, f64::max);
+            let flying: f64 = busy().map(|t| t.flying(side)).sum();
+            // Tur ortalaması duraklamaları da içerir. Hattın en hızlı anını dolduracak veri
+            // her zaman yolda kalır, yoksa duraklamadan sonraki hız kaybolur.
+            let needed = self.peak() * (slowest - queue + self.target).max(1_000.0) / 1e6;
+            let share = keep(queue - self.target, slowest).max(needed / flying.max(1.0));
+            if share >= 1.0 {
+                self.trial = None;
+                return settle;
+            }
+            self.trial.get_or_insert(Trial { queue, speed, share: 1.0 }).share *= share;
             for t in self.tracks.iter_mut().filter(|t| t.busy(side)) {
-                t.cut(side, excess);
+                t.cut(side, share);
             }
             return settle;
         }
@@ -461,6 +516,10 @@ impl Pacer {
             t.release(Side::Down);
             t.release(Side::Up);
         }
+    }
+
+    fn peak(&self) -> f64 {
+        self.meter.peak(self.side)
     }
 
     fn limited(&self) -> bool {
@@ -532,6 +591,9 @@ mod tests {
                 t.info.rtt = t.info.rcv_rtt;
             }
             self.now += Duration::from_millis(400);
+            let mut moved = [0.0; 2];
+            moved[i] = speed * 0.4;
+            self.pacer.meter.add(moved, self.now);
             self.pacer.control(queue + self.inherent, self.now);
             (speed, queue)
         }
@@ -552,7 +614,7 @@ mod tests {
             let mut line = Line::new(5e6, 30_000.0);
             let (speed, queue) = line.settle(side, 50);
             assert!(speed > 0.999 * 5e6, "{side:?} {speed}");
-            assert!(queue < 20_000.0, "{side:?} {queue}");
+            assert!(queue < 45_000.0, "{side:?} {queue}");
         }
     }
 
@@ -574,6 +636,25 @@ mod tests {
             line.inherent = inherent;
             let (speed, _) = line.settle(Side::Down, 100);
             assert!(speed > 0.97 * 5e6, "{inherent}: {speed}");
+        }
+    }
+
+    /// Duraklayan hızlı hat: ortalama hız, hattın en hızlı anının çok altındadır. Yolda
+    /// kalan veri ortalamayı değil o anı doldurmalıdır.
+    #[test]
+    fn keeps_enough_in_flight_for_the_fastest_moment() {
+        let (peak, average, path) = (30e6, 15e6, 30_000.0);
+        let mut line = Line::new(average, path);
+        for _ in 0..30 {
+            line.now += Duration::from_millis(400);
+            line.pacer.meter.add([peak * 0.4, 0.0], line.now);
+            for t in &mut line.pacer.tracks {
+                t.speed = [average / 2.0, 0.0];
+                t.info.rcv_rtt = 230_000;
+            }
+            line.pacer.control(200_000.0, line.now);
+            let flying: f64 = line.pacer.tracks.iter().map(|t| t.flying(Side::Down)).sum();
+            assert!(flying >= 0.999 * peak * path / 1e6, "{flying}");
         }
     }
 
