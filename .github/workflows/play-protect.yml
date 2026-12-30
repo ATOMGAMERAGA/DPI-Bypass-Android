@@ -13,7 +13,11 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        apk: [1-resmi-2.6.0, 1-resmi-2.10.1, 2-kontrol-degismemis, 3-kurma-izinleri-yok, 4-yalniz-sessiz-guncelleme-yok]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,7 +38,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 .github/pp/scan.py
+          script: python3 .github/pp/scan.py ${{ matrix.apk }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: play-protect, path: out }
+        with: { name: "play-protect-${{ matrix.apk }}", path: out }
