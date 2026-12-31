@@ -48,7 +48,7 @@ def round_(n):
         if 'harmful' in al or 'blocked to protect' in al: done=1; continue
         if 'allow from this source' in low:
             tap(low['allow from this source']); time.sleep(1); sh('shell','input','keyevent','BACK'); continue
-        for k in ('settings','scan app','install','update','continue','deneme.apk'):
+        for k in ('settings','send this time','scan app','install','update','continue','deneme.apk'):
             if k in low: tap(low[k]); break
     log=sh('logcat','-d'); open(f'out/{name}-{n}.log','w').write(log)
     for l in log.splitlines():
