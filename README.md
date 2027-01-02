@@ -2,6 +2,8 @@
 
 Telefonunda Discord ve benzeri erişimi kısıtlanan servislere bağlanmak için açık kaynak bir uygulama. Bağlantıyı **telefonun üzerinde** işler: DNS sorguları ve bağlantının ilk paketleri üzerinde çalışır; trafiğini başka ülkedeki bir sunucuya göndermez.
 
+**İndirme ve resimli kurulum: [dpi.atomland.xyz](https://dpi.atomland.xyz/android/)**
+
 > **Kısa açıklama:** Android, yerel trafik işleme için VPN izni gösterir. DPI Bypass bu izni telefonunda bir ağ tüneli açmak için kullanır. IP adresini gizleyen veya trafiğini şifreleyen bir uzak VPN hizmeti değildir. Erişim sonucu operatöre, ağa ve zamana göre değişebilir.
 
 ## İndir ve kullan
